@@ -340,7 +340,8 @@ class FreelanceEscrow(gl.Contract):
             raise gl.vm.UserError(ERROR_EXPECTED + " the new deadline must be later than the current one")
         if milestone.state in ("submitted", "revision_required"):
             raise gl.vm.UserError(
-                ERROR_EXPECTED + " the work was delivered: ask the freelancer to approve an extension"
+                ERROR_EXPECTED + " the work was already delivered, the client cannot move "
+                "the deadline alone: ask the freelancer to approve an extension"
             )
         if int(new_deadline) > int(milestone.recovery_deadline):
             raise gl.vm.UserError(

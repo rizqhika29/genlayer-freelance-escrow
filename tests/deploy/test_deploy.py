@@ -48,12 +48,12 @@ def _trace_rejected_deploy(error):
     try:
         from gltest.clients import get_gl_client
 
-        trace = get_gl_client().debug_trace_transaction(
+        transaction = get_gl_client().get_transaction(
             transaction_hash=match.group(0)
         )
-        print("revert trace:", json.dumps(trace, default=str))
+        print("reverted transaction:", json.dumps(transaction, default=str))
     except Exception as trace_error:
-        print("revert trace failed:", trace_error)
+        print("reverted transaction lookup failed:", trace_error)
 
 
 def test_deploy_and_record(default_account):
