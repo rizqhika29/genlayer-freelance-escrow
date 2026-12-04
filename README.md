@@ -14,11 +14,11 @@ re-runs the same block and compares that judgement.
 |---|---|
 | Network | studionet (chain id 61999) |
 | RPC | https://studio.genlayer.com/api |
-| Contract address | **`0xceCb2f0867ffB07bB400605321BF9d839a12c9EF`** |
+| Contract address | **`0xF47774B54CE1CA7d2F523036a6774D4f0F9Bb964`** |
 | Deployer | `0xABa75FaB2Fa28B176C48aD99aeB833C09A5e15B9` |
-| Deployed at | 2026-11-21T08:36:18Z |
+| Deployed at | 2026-12-04T07:39:38.577207Z |
 | Source | `contracts/freelance_escrow.py` |
-| Source sha256 | `085e9cfba9065bdd4e0ae0251c4e3f9d230b3e70d734e80d78b2ec1c7224fb1a` |
+| Source sha256 | `2f60303d37a77ce20a091d75949c0afed9eed5f2affecc2d3a4e7489da510dc5` |
 | Deployment record | [`deployments/freelance-escrow.studionet.md`](deployments/freelance-escrow.studionet.md) (JSON with the full receipt: [`deployments/freelance-escrow.studionet.json`](deployments/freelance-escrow.studionet.json)) |
 
 The record is written by `tests/deploy/` when CI deploys from the wallet in the
