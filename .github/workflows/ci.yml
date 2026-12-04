@@ -66,7 +66,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/gltest-direct
-          key: gltest-direct-sdk-v1
+          # Bump this key whenever requirements.txt changes: the cached SDK
+          # belongs to one release, and the runner cannot load a contract with
+          # an SDK from another one (it fails as "unexpected end of memory").
+          key: gltest-direct-sdk-v2
 
       - name: Run direct mode tests
         run: pytest tests/direct -v --tb=short
