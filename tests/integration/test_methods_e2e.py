@@ -102,12 +102,17 @@ def same_address(value, expected):
     """Compare a returned address with the hex form the account prints.
 
     A returned ``Address`` renders as ``addr#<hex>``, while the account renders
-    as ``0x<hex>``, so the readable hex part is what gets compared.
+    as ``0x<hex>``, so only the hex digits are compared.
     """
-    text = str(value).strip()
+    text = str(value).strip().lower()
     if "#" in text:
         text = text.split("#", 1)[1]
-    return text.lower() == str(expected).strip().lower()
+    if text.startswith("0x"):
+        text = text[2:]
+    other = str(expected).strip().lower()
+    if other.startswith("0x"):
+        other = other[2:]
+    return text == other
 
 
 # ---------------------------------------------------------------------------
