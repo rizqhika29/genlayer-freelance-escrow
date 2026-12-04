@@ -56,6 +56,28 @@ def _trace_rejected_deploy(error):
         print("reverted transaction lookup failed:", trace_error)
 
 
+PROBE = (
+    "from genlayer import *\n\n"
+    "class Probe(gl.Contract):\n"
+    "    value: u256\n\n"
+    "    def __init__(self, value: u256):\n"
+    "        self.value = value\n\n"
+    "    @gl.public.view\n"
+    "    def get_value(self) -> u256:\n"
+    "        return self.value\n"
+)
+
+
+def test_a_minimal_contract_deploys(default_account):
+    """Tells a deploy problem in this contract apart from the network."""
+    from gltest.contracts.contract_factory import ContractFactory
+
+    factory = ContractFactory(contract_name="Probe", contract_code=PROBE)
+    receipt = factory.deploy_contract_tx(args=[5])
+    assert tx_execution_succeeded(receipt)
+    assert extract_contract_address(receipt)
+
+
 def test_deploy_and_record(default_account):
     source = CONTRACT.read_bytes()
     digest = hashlib.sha256(source).hexdigest()
