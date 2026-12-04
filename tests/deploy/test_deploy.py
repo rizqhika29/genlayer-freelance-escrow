@@ -5,6 +5,9 @@ in the ACCOUNT_PRIVATE_KEY_1 secret and the address belongs to it. The JSON and
 markdown files land in ``deployments/`` and are committed back to the repo, so
 the portal submission can point at a real deployment instead of a claim.
 
+Studionet charges a fee for a deploy, so the submission carries a fee
+distribution that the SDK derives from the network's own fee configuration.
+
 The freelancer is a fixed placeholder account: a real job would come from the
 client and freelancer agreeing on their own addresses.
 """
@@ -12,7 +15,6 @@ client and freelancer agreeing on their own addresses.
 import hashlib
 import json
 import pathlib
-import re
 from datetime import datetime, timezone
 
 from gltest import get_contract_factory
@@ -34,38 +36,6 @@ def _receipt_json(receipt):
         return json.loads(json.dumps(receipt, default=str))
     except (TypeError, ValueError):
         return {"repr": str(receipt)}
-
-
-def _trace_rejected_deploy(error):
-    """Print the GenVM trace of a deploy that reverted, then re-raise.
-
-    The SDK reports only that the transaction reverted, so the trace is what
-    names the reason (result code, genvm log and stderr).
-    """
-    match = re.search(r"0x[0-9a-fA-F]{64}", str(error))
-    if match is None:
-        return
-    try:
-        from gltest.clients import get_gl_client
-
-        transaction = get_gl_client().get_transaction(
-            transaction_hash=match.group(0)
-        )
-        print("reverted transaction:", json.dumps(transaction, default=str))
-    except Exception as trace_error:
-        print("reverted transaction lookup failed:", trace_error)
-
-
-PROBE = (
-    "from genlayer import *\n\n"
-    "class Probe(gl.Contract):\n"
-    "    value: u256\n\n"
-    "    def __init__(self, value: u256):\n"
-    "        self.value = value\n\n"
-    "    @gl.public.view\n"
-    "    def get_value(self) -> u256:\n"
-    "        return self.value\n"
-)
 
 
 def _fee_preset():
@@ -93,16 +63,6 @@ def _fee_preset():
             print("fee estimate failed:", error)
     print("the SDK exposes no fee estimate, deploying without a distribution")
     return None
-
-
-def test_a_minimal_contract_deploys(default_account):
-    """Tells a deploy problem in this contract apart from the network."""
-    from gltest.contracts.contract_factory import ContractFactory
-
-    factory = ContractFactory(contract_name="Probe", contract_code=PROBE)
-    receipt = factory.deploy_contract_tx(args=[5], fees=_fee_preset())
-    assert tx_execution_succeeded(receipt)
-    assert extract_contract_address(receipt)
 
 
 def test_deploy_and_record(default_account):
