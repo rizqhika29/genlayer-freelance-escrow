@@ -22,11 +22,11 @@ FALLBACK_FEES = {
         "executionConsumed": 500_000,
         "totalMessageFees": 12_500,
         "rotations": [0],
-        "maxPriceGenPerTimeUnit": 0,
-        "storageFeeMaxGasPrice": 0,
-        "receiptFeeMaxGasPrice": 0,
+        "maxPriceGenPerTimeUnit": 10 ** 12,
+        "storageFeeMaxGasPrice": 10 ** 12,
+        "receiptFeeMaxGasPrice": 10 ** 12,
     },
-    "feeValue": 10 ** 17,
+    "feeValue": 10 ** 18,
 }
 
 
