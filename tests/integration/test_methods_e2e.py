@@ -13,6 +13,8 @@ import pytest
 from gltest import get_contract_factory, get_validator_factory
 from gltest.assertions import tx_execution_succeeded
 
+from tests.integration import fees
+
 CONTRACT = "FreelanceEscrow"
 GEN = 10 ** 18
 
@@ -68,20 +70,31 @@ def reject_ctx():
     return _context(REJECT)
 
 
+def write(contract, method, args=None, value=0, ctx=None):
+    """One write, with the fee distribution and the pinned datetime."""
+    function = getattr(contract, method)
+    call = function(args=args) if args is not None else function()
+    return call.transact(
+        value=value,
+        fees=fees.for_write(contract, method, args, value),
+        transaction_context=ctx,
+    )
+
+
 def deploy(ctx, freelancer):
+    args = [JOB_TITLE, JOB_SPEC, freelancer.address]
     return get_contract_factory(CONTRACT).deploy(
-        args=[JOB_TITLE, JOB_SPEC, freelancer.address],
+        args=args,
+        fees=fees.for_deploy(args),
         transaction_context=ctx,
     )
 
 
 def add_and_fund(ctx, contract):
-    tx = contract.add_milestone(
-        args=["Hero", CRITERION, GEN, DEADLINE]
-    ).transact(transaction_context=ctx)
+    tx = write(contract, "add_milestone", ["Hero", CRITERION, GEN, DEADLINE], ctx=ctx)
     assert tx_execution_succeeded(tx)
 
-    tx = contract.fund_milestone(args=[0]).transact(value=GEN, transaction_context=ctx)
+    tx = write(contract, "fund_milestone", [0], value=GEN, ctx=ctx)
     assert tx_execution_succeeded(tx)
 
 
@@ -144,9 +157,7 @@ def test_extend_deadline(ctx, default_account, accounts):
     contract = deploy(ctx, accounts[1])
     add_and_fund(ctx, contract)
 
-    tx = contract.extend_deadline(args=[0, DEADLINE + 86400]).transact(
-        transaction_context=ctx
-    )
+    tx = write(contract, "extend_deadline", [0, DEADLINE + 86400], ctx=ctx)
     assert tx_execution_succeeded(tx)
     assert contract.get_milestone_delivery_deadline(args=[0]).call(
         transaction_context=ctx
@@ -162,24 +173,20 @@ def test_extension_flow(ctx, default_account, accounts):
     window = contract.get_recovery_opens_at(args=[0]).call(transaction_context=ctx)
     later = window + 7 * 24 * 3600
 
-    tx = contract.request_extension(args=[0, later]).transact(transaction_context=ctx)
+    tx = write(contract, "request_extension", [0, later], ctx=ctx)
     assert tx_execution_succeeded(tx)
     assert contract.get_pending_deadline(args=[0]).call(transaction_context=ctx) == later
 
-    tx = contract.connect(freelancer).decline_extension(args=[0]).transact(
-        transaction_context=ctx
-    )
+    tx = write(contract.connect(freelancer), "decline_extension", [0], ctx=ctx)
     assert tx_execution_succeeded(tx)
     assert contract.get_pending_deadline(args=[0]).call(transaction_context=ctx) == 0
     assert contract.get_milestone_delivery_deadline(args=[0]).call(
         transaction_context=ctx
     ) == DEADLINE
 
-    tx = contract.request_extension(args=[0, later]).transact(transaction_context=ctx)
+    tx = write(contract, "request_extension", [0, later], ctx=ctx)
     assert tx_execution_succeeded(tx)
-    tx = contract.connect(freelancer).approve_extension(args=[0]).transact(
-        transaction_context=ctx
-    )
+    tx = write(contract.connect(freelancer), "approve_extension", [0], ctx=ctx)
     assert tx_execution_succeeded(tx)
 
     assert contract.get_milestone_delivery_deadline(args=[0]).call(
@@ -197,17 +204,15 @@ def test_three_rejections_then_refund(ctx, reject_ctx, default_account, accounts
 
     freelancer_contract = contract.connect(freelancer)
     for _ in range(3):
-        tx = freelancer_contract.submit_deliverable(args=[0, URL, "done"]).transact(
-            transaction_context=reject_ctx
-        )
+        tx = write(freelancer_contract, "submit_deliverable", [0, URL, "done"], ctx=reject_ctx)
         assert tx_execution_succeeded(tx)
-        tx = contract.judge_milestone(args=[0]).transact(transaction_context=reject_ctx)
+        tx = write(contract, "judge_milestone", [0], ctx=reject_ctx)
         assert tx_execution_succeeded(tx)
 
     assert contract.get_milestone_state(args=[0]).call(transaction_context=reject_ctx) == "failed"
     assert contract.get_milestone_attempts(args=[0]).call(transaction_context=reject_ctx) == 3
 
-    tx = contract.refund_milestone(args=[0]).transact(transaction_context=reject_ctx)
+    tx = write(contract, "refund_milestone", [0], ctx=reject_ctx)
     assert tx_execution_succeeded(tx)
 
     assert contract.get_milestone_state(args=[0]).call(transaction_context=reject_ctx) == "refunded"
@@ -222,16 +227,14 @@ def test_withdraw_moves_the_gen(ctx, default_account, accounts):
     contract = deploy(ctx, freelancer)
     add_and_fund(ctx, contract)
 
-    tx = contract.connect(freelancer).submit_deliverable(args=[0, URL, "done"]).transact(
-        transaction_context=ctx
-    )
+    tx = write(contract.connect(freelancer), "submit_deliverable", [0, URL, "done"], ctx=ctx)
     assert tx_execution_succeeded(tx)
 
-    tx = contract.judge_milestone(args=[0]).transact(transaction_context=ctx)
+    tx = write(contract, "judge_milestone", [0], ctx=ctx)
     assert tx_execution_succeeded(tx)
     assert contract.get_owed(args=[freelancer.address]).call(transaction_context=ctx) == GEN
 
-    tx = contract.connect(freelancer).withdraw().transact(transaction_context=ctx)
+    tx = write(contract.connect(freelancer), "withdraw", ctx=ctx)
     assert tx_execution_succeeded(tx)
 
     assert contract.get_owed(args=[freelancer.address]).call(transaction_context=ctx) == 0

@@ -95,6 +95,12 @@ jobs:
       - name: Install GenVM tooling
         run: pip install -r requirements.txt
 
+      - name: Install the SDK release that carries a fee
+        # A write is a consensus transaction, so a fee-charging deployment
+        # submits its distribution and fee value with it; only this release
+        # carries them, and the direct mode runner keeps requirements.txt.
+        run: pip install "genlayer-py==0.19.2" "genlayer-test==0.30.2"
+
       - name: Use the wallet when the secret is available
         id: wallet
         env:

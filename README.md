@@ -270,7 +270,9 @@ The suite mocks the validators (`batch_create_mock_validators` with deterministi
 web + LLM answers), so results are reproducible and cost no LLM tokens, while
 still going through the full consensus pipeline. Each transaction pins
 `genvm_datetime`, so deadlines and the recovery window do not depend on the wall
-clock.
+clock. Studionet charges a fee per consensus transaction, so every write and the
+deploy pass the `distribution` and `feeValue` that `tests/integration/fees.py`
+asks from the SDK for, and a gasless Studio answers without them.
 
 Two config files:
 
