@@ -186,6 +186,12 @@ jobs:
             echo "present=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Report the wallet balance
+        if: steps.wallet.outputs.present == 'true'
+        env:
+          KEY: ${{ secrets.ACCOUNT_PRIVATE_KEY_1 }}
+        run: python scripts/check_wallet.py
+
       - name: Deploy and record the deployment
         if: steps.wallet.outputs.present == 'true'
         run: gltest tests/deploy -v --network studionet_wallet
