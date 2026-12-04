@@ -74,8 +74,11 @@ jobs:
 
   integration:
     name: Integration tests (studionet)
-    # Talks to the real GenLayer Studio network. Studionet accounts are
-    # auto-generated, so no private key is needed for this job.
+    # After the deploy, so the two jobs never send transactions from the same
+    # wallet account at the same time, and a refused deploy never blocks the
+    # suite (it runs even when the deploy failed).
+    if: always()
+    needs: deploy
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -130,17 +133,13 @@ jobs:
 
   deploy:
     name: Deploy with the studionet wallet
-    # Real deployment from the wallet in ACCOUNT_PRIVATE_KEY_1. It runs whenever
-    # the committed deployment does not describe the contract in the repo, so the
-    # address in README.md and the record under deployments/ always match the
-    # source that was submitted. Pull requests are skipped because the job commits
-    # the record back. Without the secret the job reports a warning and stops.
-    if: always() && github.event_name != 'pull_request'
-    # After the integration suite, so the two jobs never send transactions from
-    # the same wallet account at the same time (one nonce, one job at a time).
-    # It still runs when the suite is refused by the hosted Studio's rate limit,
-    # because the deployment record has to match the committed source.
-    needs: integration
+    # Real deployment from the wallet in ACCOUNT_PRIVATE_KEY_1. It runs first,
+    # on every push, so the address in README.md and the record under
+    # deployments/ always describe the contract in the repo, and so the wallet
+    # sends this one transaction before the integration suite starts using the
+    # same account. Pull requests are skipped because the job commits the record.
+    # Without the secret it reports a warning and stops.
+    if: github.event_name != 'pull_request'
     permissions:
       contents: write
     runs-on: ubuntu-latest

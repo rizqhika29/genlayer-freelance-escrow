@@ -232,10 +232,31 @@ def test_client_extension_cannot_pass_the_recovery_window(
     add_and_fund(contract, direct_vm)
     window = contract.get_recovery_opens_at(0)
 
-    with direct_vm.expect_revert("cannot pass the recovery window"):
+    with direct_vm.expect_revert("cannot pass the agreed recovery window"):
         contract.extend_deadline(0, window + 1)
 
     assert contract.get_milestone_delivery_deadline(0) == DELIVERY_DEADLINE
+
+
+def test_a_draft_extension_cannot_push_the_window(
+    direct_vm, direct_deploy, direct_alice
+):
+    """Extending before funding cannot move the window, then fund and enjoy it."""
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+    contract.add_milestone("Hero section", CRITERIA, GEN, DELIVERY_DEADLINE)
+    window = contract.get_recovery_opens_at(0)
+
+    with direct_vm.expect_revert("cannot pass the agreed recovery window"):
+        contract.extend_deadline(0, window + 1)
+
+    contract.extend_deadline(0, DELIVERY_DEADLINE + 86400)
+    assert contract.get_recovery_opens_at(0) == window
+
+    direct_vm.value = GEN
+    contract.fund_milestone(0)
+    direct_vm.value = 0
+
+    assert contract.get_recovery_opens_at(0) == window
 
 
 def test_client_cannot_move_the_deadline_after_submission(

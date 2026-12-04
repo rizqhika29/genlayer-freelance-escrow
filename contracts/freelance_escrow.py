@@ -418,12 +418,13 @@ class FreelanceEscrow(gl.Contract):
 
     @gl.public.write
     def extend_deadline(self, index: u32, new_deadline: u256) -> None:
-        """Give the freelancer more time without touching the agreed window.
+        """Give the freelancer more time without ever moving the agreed window.
 
         The client may do this alone only before the work is delivered, and only
-        up to the recovery window agreed when the milestone was created. Work
-        that is already delivered keeps its recovery window, so a client can
-        never postpone recovery by moving the deadline on their own.
+        up to the recovery window agreed when the milestone was created. The
+        window itself never moves here, not even for a milestone that is not
+        funded yet, so a client cannot push recovery out by extending first and
+        funding afterwards.
         """
         if gl.message.sender_address != self.client:
             raise gl.vm.UserError(ERROR_EXPECTED + " only the client can move the deadline")
@@ -441,16 +442,13 @@ class FreelanceEscrow(gl.Contract):
                 ERROR_EXPECTED + " the work was already delivered, the client cannot move "
                 "the deadline alone: ask the freelancer to approve an extension"
             )
-        if milestone.state == "funded" and int(new_deadline) > int(milestone.recovery_deadline):
+        if int(new_deadline) > int(milestone.recovery_deadline):
             raise gl.vm.UserError(
-                ERROR_EXPECTED + " the new deadline cannot pass the recovery window: "
+                ERROR_EXPECTED + " the new deadline cannot pass the agreed recovery window: "
                 "ask the freelancer to approve an extension"
             )
 
         self.milestones[key].delivery_deadline = u256(int(new_deadline))
-        if milestone.state == "draft":
-            # Nothing is funded yet, so the agreed window moves with the deadline.
-            self.milestones[key].recovery_deadline = u256(int(new_deadline) + RECOVERY_GRACE)
 
     @gl.public.write
     def request_extension(self, index: u32, new_deadline: u256) -> None:

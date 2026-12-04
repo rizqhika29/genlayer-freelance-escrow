@@ -152,7 +152,9 @@ Milestone state: `draft` → `funded` → `submitted` → (`approved` |
 - **Recovery cannot be postponed by one party.** The window is agreed when the
   milestone is created (`delivery_deadline + 14 days`) and stored on the
   milestone. `extend_deadline` is client-only, works only while the milestone is
-  `draft` or `funded`, and cannot pass that stored window. Once the work has been
+  `draft` or `funded`, cannot pass that stored window, and never moves it — not
+  even before the milestone is funded, so extending first and funding afterwards
+  cannot push recovery out either. Once the work has been
   delivered the client cannot move the deadline alone at all: `request_extension`
   only stores a proposal, and only `approve_extension` (freelancer) moves the
   deadline and the window together. A pending proposal moves nothing, and
@@ -204,6 +206,7 @@ network, about 2 seconds for 35 tests.
 | `test_only_freelancer_can_submit` | the client cannot submit work |
 | `test_client_can_extend_the_deadline` | the client can move the deadline forward, not backwards, and the agreed window stays |
 | `test_client_extension_cannot_pass_the_recovery_window` | a client extension past the agreed window is rejected |
+| `test_a_draft_extension_cannot_push_the_window` | extending before funding cannot move the window, and funding then keeps it |
 | `test_client_cannot_move_the_deadline_after_submission` | submitted work keeps its recovery window |
 | `test_freelancer_approved_extension_moves_the_window` | a request alone moves nothing; approval moves deadline and window |
 | `test_freelancer_can_decline_an_extension` | a declined request leaves the deadline unchanged |
@@ -301,8 +304,8 @@ evidence linked in the GenLayer portal submission.
 |---|---|
 | `lint` | `genvm-lint check` plus `genvm-lint schema`, uploading the ABI as an artifact |
 | `test` | `pytest tests/direct -v` |
-| `integration` | `gltest tests/integration --network studionet_wallet` when the secret exists, otherwise the keyless `studionet`; a run that stops within two minutes is retried, because the hosted Studio allows 30 requests per minute |
-| `deploy` | after the integration suite, whether it passed or was refused: real deployment from the wallet whenever the committed record does not describe this source, then it commits `deployments/` and the address above |
+| `deploy` | first, and only when the committed record does not describe this source: a real deployment from the wallet, then it commits `deployments/` and the address above |
+| `integration` | after the deploy: `gltest tests/integration --network studionet_wallet` when the secret exists, otherwise the keyless `studionet`; a run that stops within two minutes is retried, because the hosted Studio allows 30 requests per minute |
 
 The key never enters the repo or the chat: put it in *Settings → Secrets and
 variables → Actions* as `ACCOUNT_PRIVATE_KEY_1` (the hex private key of your
