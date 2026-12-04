@@ -117,7 +117,8 @@ def test_approval_flow_pays_the_freelancer(ctx, default_account, accounts):
 # Adversarial: callers who should not be able to act
 # ---------------------------------------------------------------------------
 
-def test_outsider_cannot_submit_or_judge(ctx, default_account, accounts):
+def test_callers_and_double_actions_are_rejected(ctx, default_account, accounts):
+    """One deploy covers the outsider and both double-action guards."""
     freelancer = accounts[1]
     outsider = accounts[2]
     contract = deploy(ctx, freelancer)
@@ -131,34 +132,15 @@ def test_outsider_cannot_submit_or_judge(ctx, default_account, accounts):
     )
     assert tx_execution_failed(tx)
 
-    assert contract.get_milestone_state(args=[0]).call(transaction_context=ctx) == "funded"
-
-
-def test_double_submit_is_rejected(ctx, default_account, accounts):
-    freelancer = accounts[1]
-    contract = deploy(ctx, freelancer)
-    add_and_fund(ctx, contract)
-
     assert tx_execution_succeeded(submit(ctx, contract, freelancer, note="first"))
     assert tx_execution_failed(submit(ctx, contract, freelancer, note="second"))
-
     assert contract.get_milestone_attempts(args=[0]).call(transaction_context=ctx) == 1
     assert contract.get_milestone_note(args=[0]).call(transaction_context=ctx) == "first"
 
-
-def test_double_judge_is_rejected(ctx, default_account, accounts):
-    freelancer = accounts[1]
-    contract = deploy(ctx, freelancer)
-    add_and_fund(ctx, contract)
-
-    assert tx_execution_succeeded(submit(ctx, contract, freelancer))
-
     tx = contract.judge_milestone(args=[0]).transact(transaction_context=ctx)
     assert tx_execution_succeeded(tx)
-
     tx = contract.judge_milestone(args=[0]).transact(transaction_context=ctx)
     assert tx_execution_failed(tx)
-
     assert contract.get_milestone_state(args=[0]).call(transaction_context=ctx) == "approved"
 
 

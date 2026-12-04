@@ -14,6 +14,12 @@ networks:
     id: 61999
     url: "https://studio.genlayer.com/api"
     chain_type: "studionet"
+    # Leader only: the hosted Studio allows 30 requests per minute per
+    # address, and the runner shares its address with other jobs, so asking
+    # every validator for its own receipt is what pushed the suite over the
+    # limit. Validator agreement is covered by the direct mode tests
+    # (run_validator), this suite covers the state machine and the transfers.
+    leader_only: true
     accounts:
       - "${ACCOUNT_PRIVATE_KEY_1}"
       - "${ACCOUNT_PRIVATE_KEY_2}"

@@ -242,9 +242,7 @@ transactions, real consensus pipeline (about 12 minutes).
 | Test | What it checks |
 |---|---|
 | `test_approval_flow_pays_the_freelancer` | deploy → add milestone → fund → submit → judge → state `approved`, `checks == "1=1;"`, freelancer owed the amount |
-| `test_outsider_cannot_submit_or_judge` | a third account cannot submit or judge; the milestone stays `funded` |
-| `test_double_submit_is_rejected` | a second submission fails; attempts stay at 1 and the first note is kept |
-| `test_double_judge_is_rejected` | judging twice fails; the first verdict stands |
+| `test_callers_and_double_actions_are_rejected` | one deploy: a third account cannot submit or judge, a second submission fails, and judging twice fails |
 | `test_recovery_before_the_window_is_rejected` | recovery before deadline + 14 days fails on chain |
 | `test_recovery_after_the_window_refunds_the_client` | recovery after the window expires the milestone and credits the client |
 | `test_criteria_and_client_extensions_are_bounded` | 13 criteria fail on chain, and a client extension past the agreed window fails |
@@ -266,7 +264,11 @@ Two config files:
   and writes `.env` through `scripts/write_env.py` only when the secret exists:
   the client is your wallet (`ACCOUNT_PRIVATE_KEY_1`), while the freelancer and
   the outsider are deterministic child keys derived from it, so one secret is
-  enough for the three-party tests.
+  enough for the three-party tests. The template runs `leader_only`: the hosted
+  Studio allows 30 requests per minute per address, and a CI runner shares its
+  address with other jobs. Validator agreement is covered by the direct mode
+  tests (`run_validator`), so on chain this suite covers the state machine and
+  the transfers, and a run that stops within two minutes is retried by CI.
 
 ### 3. Method coverage (studionet)
 
