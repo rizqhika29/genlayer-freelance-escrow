@@ -421,7 +421,6 @@ def test_judge_rejects_when_a_criterion_is_not_met(
     assert verdict == "revision_required"
     assert contract.get_milestone_state(0) == "revision_required"
     assert contract.get_milestone_checks(0) == "1=1;2=0;"
-    assert contract.get_milestone_reason(0) != ""
     assert contract.get_released_total() == 0
 
 

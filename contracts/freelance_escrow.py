@@ -33,7 +33,6 @@ MAX_TITLE = 200
 MAX_CRITERIA = 2000
 MAX_NOTE = 2000
 MAX_URL = 500
-MAX_REASON = 800
 
 
 @gl.evm.contract_interface
@@ -60,7 +59,6 @@ class Milestone:
     deliverable_url: str
     note: str
     attempts: u32
-    reason: str
     checks: str
     delivery_deadline: u256
     recovery_deadline: u256
@@ -76,7 +74,6 @@ def _empty_milestone() -> Milestone:
         deliverable_url="",
         note="",
         attempts=u32(0),
-        reason="",
         checks="",
         delivery_deadline=u256(0),
         recovery_deadline=u256(0),
@@ -202,11 +199,9 @@ def _parse_judgement(raw, item_count: int) -> dict:
             checks += str(index) + "=0;"
 
     verdict = "approve" if met_count == item_count else "reject"
-    reason = str(raw.get("reason", "")).strip()[:MAX_REASON]
     return {
         "verdict": verdict,
         "checks": checks,
-        "reason": reason,
     }
 
 
@@ -230,8 +225,7 @@ def _judgement_prompt(job_title: str, job_spec: str, title: str, items: list[str
         "  criterion, with ids 1 to " + str(len(items)) + ".\n"
         "- Answer with a JSON object only, using exactly these keys:\n"
         "  {\"criteria\": [{\"id\": <number>, \"met\": true|false, "
-        "\"evidence\": \"<short quote from the page>\"}],\n"
-        "   \"reason\": \"<one or two sentences>\"}\n"
+        "\"evidence\": \"<short quote from the page>\"}]}\n"
     )
 
 
@@ -314,7 +308,6 @@ class FreelanceEscrow(gl.Contract):
             deliverable_url="",
             note="",
             attempts=u32(0),
-            reason="",
             checks="",
             delivery_deadline=u256(int(delivery_deadline)),
             recovery_deadline=u256(int(delivery_deadline) + RECOVERY_GRACE),
@@ -455,7 +448,6 @@ class FreelanceEscrow(gl.Contract):
         self.milestones[key].note = clean_note
         self.milestones[key].attempts = u32(int(milestone.attempts) + 1)
         self.milestones[key].state = "submitted"
-        self.milestones[key].reason = ""
         self.milestones[key].checks = ""
 
     # -- adjudication ------------------------------------------------------
@@ -526,10 +518,8 @@ class FreelanceEscrow(gl.Contract):
 
         verdict = result.get("verdict", "")
         checks = str(result.get("checks", ""))
-        reason = str(result.get("reason", ""))[:MAX_REASON]
 
         self.milestones[key].checks = checks
-        self.milestones[key].reason = reason
 
         if verdict == "approve":
             self.milestones[key].state = "approved"
@@ -595,14 +585,12 @@ class FreelanceEscrow(gl.Contract):
             self.owed[self.client] = self.owed.get(self.client, u256(0)) + client_part
             self.milestones[key].state = "expired"
             self.milestones[key].pending_deadline = u256(0)
-            self.milestones[key].reason = "recovered after the deadline: no verdict was reached"
             return
 
         # Nothing delivered, or the last consensus verdict rejected the work.
         self.owed[self.client] = self.owed.get(self.client, u256(0)) + amount
         self.milestones[key].state = "expired"
         self.milestones[key].pending_deadline = u256(0)
-        self.milestones[key].reason = "recovered after the deadline: nothing payable to the freelancer"
 
     @gl.public.write
     def withdraw(self) -> u256:
@@ -700,10 +688,6 @@ class FreelanceEscrow(gl.Contract):
         if left < 0:
             left = 0
         return u32(left)
-
-    @gl.public.view
-    def get_milestone_reason(self, index: u32) -> str:
-        return self.milestones.get(str(index), _empty_milestone()).reason
 
     @gl.public.view
     def get_milestone_checks(self, index: u32) -> str:

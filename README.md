@@ -65,7 +65,7 @@ Dependency header used by the contract:
 def leader_fn():
     rendered = gl.nondet.web.render(deliverable_url, mode="html")
     raw = gl.nondet.exec_prompt(prompt, response_format="json")
-    return _parse_judgement(raw, item_count)     # {"verdict","checks","reason"}
+    return _parse_judgement(raw, item_count)     # {"verdict","checks"}
 
 def validator_fn(leaders_res) -> bool:
     own = leader_fn()                            # the validator re-runs it itself
@@ -80,10 +80,9 @@ def validator_fn(leaders_res) -> bool:
   criterion is `met`, computed inside the contract. The model cannot pass a
   failed criterion.
 - **What is compared:** the `checks` vector (`"1=1;2=0;"`) and the verdict must
-  match exactly, so validators have to agree on each criterion. The `reason`
-  text is stored for display only and is never fed back into a later decision,
-  and the contract, not the model, decides the verdict: only the derived vector
-  is compared.
+  match exactly, so validators have to agree on each criterion. Nothing else is
+  stored or compared, and the contract, not the model, decides the verdict: only
+  the derived vector is used.
 - **Not allowed inside the non-deterministic block:** writing storage, calling
   other contracts, or emitting messages. Everything is copied into plain locals
   first.
@@ -121,7 +120,7 @@ Views:
 - `get_funded_total()`, `get_released_total()`, `get_withdrawn_total()`, `get_balance()`
 - `get_my_owed()`, `get_owed(who)` — balance ready to withdraw
 - `get_milestone_count()`
-- `get_milestone_title/criteria/amount/state/deliverable_url/note/attempts/reason/checks(index)`
+- `get_milestone_title/criteria/amount/state/deliverable_url/note/attempts/checks(index)`
 - `get_milestone_attempts_left(index)`, `get_milestone_delivery_deadline(index)`,
   `get_recovery_opens_at(index)` — the agreed window, `get_pending_deadline(index)`
   — a proposal that was not approved yet, `get_now()`
@@ -282,7 +281,7 @@ cannot simulate.
 | Test | What it checks |
 |---|---|
 | `test_every_view_answers` | client, freelancer, title, brief, counters, balance, owed and `get_now` all answer on a fresh contract |
-| `test_milestone_views` | title, criteria, amount, state, attempts, attempts left, deadline, recovery time, reason, checks, url and note for one milestone |
+| `test_milestone_views` | title, criteria, amount, state, attempts, attempts left, deadline, recovery time, checks, url and note for one milestone |
 | `test_extend_deadline` | the client moves the deadline and the new value is stored |
 | `test_extension_flow` | request → decline → request → approve; only the approval moves the deadline and the window |
 | `test_three_rejections_then_refund` | three rejected submissions end in `failed`, then `refund_milestone` credits the client |
