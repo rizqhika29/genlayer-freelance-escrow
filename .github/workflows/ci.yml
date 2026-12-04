@@ -77,7 +77,7 @@ jobs:
     # Talks to the real GenLayer Studio network. Studionet accounts are
     # auto-generated, so no private key is needed for this job.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -104,7 +104,28 @@ jobs:
           fi
 
       - name: Run integration tests against studionet
-        run: gltest tests/integration -v --network ${{ steps.wallet.outputs.network }}
+        # The hosted Studio allows 30 requests per minute per address, and a
+        # runner that shares its address with other jobs can be throttled
+        # before the first deploy. A suite that stops within two minutes has
+        # not run a single test, so it is retried after a pause; a longer run
+        # that fails is a real test failure and is reported as such.
+        run: |
+          NETWORK="${{ steps.wallet.outputs.network }}"
+          for attempt in 1 2 3; do
+            echo "Attempt $attempt of 3 on $NETWORK"
+            START=$SECONDS
+            if gltest tests/integration -v --network "$NETWORK"; then
+              exit 0
+            fi
+            ELAPSED=$((SECONDS - START))
+            if [ "$ELAPSED" -gt 120 ]; then
+              echo "::error::the suite failed after ${ELAPSED}s, which is a test failure, not a rate limit"
+              exit 1
+            fi
+            echo "::warning::attempt $attempt stopped after ${ELAPSED}s, so the run was rate limited; waiting before the next attempt"
+            sleep 120
+          done
+          exit 1
 
 
   deploy:

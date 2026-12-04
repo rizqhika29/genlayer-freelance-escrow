@@ -247,11 +247,9 @@ transactions, real consensus pipeline (about 12 minutes).
 | `test_double_judge_is_rejected` | judging twice fails; the first verdict stands |
 | `test_recovery_before_the_window_is_rejected` | recovery before deadline + 14 days fails on chain |
 | `test_recovery_after_the_window_refunds_the_client` | recovery after the window expires the milestone and credits the client |
-| `test_more_than_twelve_criteria_are_rejected` | 13 criteria fail on chain and no milestone is stored |
-| `test_client_cannot_extend_after_submission` | submitted work cannot have its deadline moved by the client |
-| `test_client_extension_cannot_pass_the_recovery_window` | a client extension past the agreed window is rejected |
+| `test_criteria_and_client_extensions_are_bounded` | 13 criteria fail on chain, and a client extension past the agreed window fails |
+| `test_submitted_work_keeps_its_recovery_window` | submitted work cannot be extended by the client, and recovery still splits it 50/50 |
 | `test_freelancer_approved_extension_moves_the_window` | a request alone moves nothing; approval moves deadline and window |
-| `test_submitted_work_reaches_recovery_after_a_refused_extension` | a refused extension still leaves the window open and the work is split 50/50 |
 
 The suite mocks the validators (`batch_create_mock_validators` with deterministic
 web + LLM answers), so results are reproducible and cost no LLM tokens, while
@@ -301,7 +299,7 @@ evidence linked in the GenLayer portal submission.
 |---|---|
 | `lint` | `genvm-lint check` plus `genvm-lint schema`, uploading the ABI as an artifact |
 | `test` | `pytest tests/direct -v` |
-| `integration` | `gltest tests/integration --network studionet_wallet` when the secret exists, otherwise the keyless `studionet` |
+| `integration` | `gltest tests/integration --network studionet_wallet` when the secret exists, otherwise the keyless `studionet`; a run that stops within two minutes is retried, because the hosted Studio allows 30 requests per minute |
 | `deploy` | after the integration suite: real deployment from the wallet whenever the committed record does not describe this source, then it commits `deployments/` and the address above |
 
 The key never enters the repo or the chat: put it in *Settings → Secrets and
