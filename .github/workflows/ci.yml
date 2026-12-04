@@ -188,6 +188,7 @@ jobs:
 
       - name: Report the wallet balance
         if: steps.wallet.outputs.present == 'true'
+        continue-on-error: true
         env:
           KEY: ${{ secrets.ACCOUNT_PRIVATE_KEY_1 }}
         run: python scripts/check_wallet.py
