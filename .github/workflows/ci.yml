@@ -135,9 +135,11 @@ jobs:
     # address in README.md and the record under deployments/ always match the
     # source that was submitted. Pull requests are skipped because the job commits
     # the record back. Without the secret the job reports a warning and stops.
-    if: github.event_name != 'pull_request'
+    if: always() && github.event_name != 'pull_request'
     # After the integration suite, so the two jobs never send transactions from
     # the same wallet account at the same time (one nonce, one job at a time).
+    # It still runs when the suite is refused by the hosted Studio's rate limit,
+    # because the deployment record has to match the committed source.
     needs: integration
     permissions:
       contents: write

@@ -302,7 +302,7 @@ evidence linked in the GenLayer portal submission.
 | `lint` | `genvm-lint check` plus `genvm-lint schema`, uploading the ABI as an artifact |
 | `test` | `pytest tests/direct -v` |
 | `integration` | `gltest tests/integration --network studionet_wallet` when the secret exists, otherwise the keyless `studionet`; a run that stops within two minutes is retried, because the hosted Studio allows 30 requests per minute |
-| `deploy` | after the integration suite: real deployment from the wallet whenever the committed record does not describe this source, then it commits `deployments/` and the address above |
+| `deploy` | after the integration suite, whether it passed or was refused: real deployment from the wallet whenever the committed record does not describe this source, then it commits `deployments/` and the address above |
 
 The key never enters the repo or the chat: put it in *Settings → Secrets and
 variables → Actions* as `ACCOUNT_PRIVATE_KEY_1` (the hex private key of your
