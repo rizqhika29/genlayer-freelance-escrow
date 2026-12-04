@@ -69,14 +69,10 @@ def test_deploy_and_record(default_account):
     source = CONTRACT.read_bytes()
     digest = hashlib.sha256(source).hexdigest()
 
-    try:
-        receipt = get_contract_factory("FreelanceEscrow").deploy_contract_tx(
-            args=[JOB_TITLE, JOB_SPEC, FREELANCER],
-            fees=_fee_preset(),
-        )
-    except Exception as error:
-        _trace_rejected_deploy(error)
-        raise
+    receipt = get_contract_factory("FreelanceEscrow").deploy_contract_tx(
+        args=[JOB_TITLE, JOB_SPEC, FREELANCER],
+        fees=_fee_preset(),
+    )
     assert tx_execution_succeeded(receipt)
 
     address = extract_contract_address(receipt)
