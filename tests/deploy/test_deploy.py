@@ -12,6 +12,7 @@ client and freelancer agreeing on their own addresses.
 import hashlib
 import json
 import pathlib
+import re
 from datetime import datetime, timezone
 
 from gltest import get_contract_factory
@@ -35,13 +36,37 @@ def _receipt_json(receipt):
         return {"repr": str(receipt)}
 
 
+def _trace_rejected_deploy(error):
+    """Print the GenVM trace of a deploy that reverted, then re-raise.
+
+    The SDK reports only that the transaction reverted, so the trace is what
+    names the reason (result code, genvm log and stderr).
+    """
+    match = re.search(r"0x[0-9a-fA-F]{64}", str(error))
+    if match is None:
+        return
+    try:
+        from gltest.clients import get_gl_client
+
+        trace = get_gl_client().debug_trace_transaction(
+            transaction_hash=match.group(0)
+        )
+        print("revert trace:", json.dumps(trace, default=str))
+    except Exception as trace_error:
+        print("revert trace failed:", trace_error)
+
+
 def test_deploy_and_record(default_account):
     source = CONTRACT.read_bytes()
     digest = hashlib.sha256(source).hexdigest()
 
-    receipt = get_contract_factory("FreelanceEscrow").deploy_contract_tx(
-        args=[JOB_TITLE, JOB_SPEC, FREELANCER]
-    )
+    try:
+        receipt = get_contract_factory("FreelanceEscrow").deploy_contract_tx(
+            args=[JOB_TITLE, JOB_SPEC, FREELANCER]
+        )
+    except Exception as error:
+        _trace_rejected_deploy(error)
+        raise
     assert tx_execution_succeeded(receipt)
 
     address = extract_contract_address(receipt)
