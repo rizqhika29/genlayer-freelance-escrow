@@ -136,8 +136,10 @@ Milestone state: `draft` → `funded` → `submitted` → (`approved` |
   only from `failed`, recovery only from `funded`/`submitted`/`revision_required`.
   A balance is credited once per milestone and `withdraw()` zeroes it before
   sending GEN (pull payment), so a failed transfer cannot pay twice.
-- **Outside callers.** `add_milestone`, `fund_milestone`, `extend_deadline` and
-  `refund_milestone` are client only; `submit_deliverable` is freelancer only;
+- **Outside callers.** `add_milestone`, `fund_milestone`, `extend_deadline`,
+  `request_extension` and `refund_milestone` are client only;
+  `submit_deliverable`, `approve_extension` and `decline_extension` are
+  freelancer only;
   `judge_milestone` is open to the client and the freelancer (the freelancer can
   trigger a verdict, so the client cannot stall by never judging).
   `recover_milestone` is intentionally open to anyone because its amounts are
@@ -300,7 +302,7 @@ evidence linked in the GenLayer portal submission.
 | `lint` | `genvm-lint check` plus `genvm-lint schema`, uploading the ABI as an artifact |
 | `test` | `pytest tests/direct -v` |
 | `integration` | `gltest tests/integration --network studionet_wallet` when the secret exists, otherwise the keyless `studionet` |
-| `deploy` | manual (`workflow_dispatch`) real deployment from the wallet, then commits `deployments/` |
+| `deploy` | after the integration suite: real deployment from the wallet whenever the committed record does not describe this source, then it commits `deployments/` and the address above |
 
 The key never enters the repo or the chat: put it in *Settings → Secrets and
 variables → Actions* as `ACCOUNT_PRIVATE_KEY_1` (the hex private key of your

@@ -115,6 +115,9 @@ jobs:
     # source that was submitted. Pull requests are skipped because the job commits
     # the record back. Without the secret the job reports a warning and stops.
     if: github.event_name != 'pull_request'
+    # After the integration suite, so the two jobs never send transactions from
+    # the same wallet account at the same time (one nonce, one job at a time).
+    needs: integration
     permissions:
       contents: write
     runs-on: ubuntu-latest
