@@ -30,6 +30,9 @@ T0 = "2030-01-01T00:00:00Z"
 T0_UNIX = 1_893_456_000                     # 2030-01-01T00:00:00Z
 DELIVERY_DEADLINE = T0_UNIX + 7 * 24 * 3600
 AFTER_RECOVERY = "2030-03-01T00:00:00Z"     # past deadline + 14 days
+RECOVERY_GRACE = 14 * 24 * 3600
+
+THIRTEEN_CRITERIA = "\n".join("Criterion " + str(n) for n in range(1, 14))
 
 APPROVE_ANSWER = json.dumps(
     {
@@ -184,3 +187,110 @@ def test_recovery_after_the_window_refunds_the_client(ctx, default_account, acco
         transaction_context=late
     ) == GEN
     assert contract.get_owed(args=[freelancer.address]).call(transaction_context=late) == 0
+
+
+
+# ---------------------------------------------------------------------------
+# Criteria are never truncated, deadlines are never unbounded
+# ---------------------------------------------------------------------------
+
+def test_more_than_twelve_criteria_are_rejected(ctx, default_account, accounts):
+    """Thirteen criteria are refused, so no criterion can be skipped later."""
+    contract = deploy(ctx, accounts[1])
+
+    tx = contract.add_milestone(
+        args=["Hero", THIRTEEN_CRITERIA, GEN, DELIVERY_DEADLINE]
+    ).transact(transaction_context=ctx)
+    assert tx_execution_failed(tx)
+
+    assert contract.get_milestone_count().call(transaction_context=ctx) == 0
+
+
+def test_client_cannot_extend_after_submission(ctx, default_account, accounts):
+    freelancer = accounts[1]
+    contract = deploy(ctx, freelancer)
+    add_and_fund(ctx, contract)
+    assert tx_execution_succeeded(submit(ctx, contract, freelancer))
+
+    tx = contract.extend_deadline(
+        args=[0, DELIVERY_DEADLINE + 400 * 24 * 3600]
+    ).transact(transaction_context=ctx)
+    assert tx_execution_failed(tx)
+
+    assert contract.get_milestone_delivery_deadline(args=[0]).call(
+        transaction_context=ctx
+    ) == DELIVERY_DEADLINE
+    assert contract.get_milestone_state(args=[0]).call(transaction_context=ctx) == "submitted"
+
+
+def test_client_extension_cannot_pass_the_recovery_window(
+    ctx, default_account, accounts
+):
+    contract = deploy(ctx, accounts[1])
+    add_and_fund(ctx, contract)
+    window = contract.get_recovery_opens_at(args=[0]).call(transaction_context=ctx)
+
+    tx = contract.extend_deadline(args=[0, window + 1]).transact(
+        transaction_context=ctx
+    )
+    assert tx_execution_failed(tx)
+
+    assert contract.get_milestone_delivery_deadline(args=[0]).call(
+        transaction_context=ctx
+    ) == DELIVERY_DEADLINE
+
+
+def test_freelancer_approved_extension_moves_the_window(
+    ctx, default_account, accounts
+):
+    freelancer = accounts[1]
+    contract = deploy(ctx, freelancer)
+    add_and_fund(ctx, contract)
+    window = contract.get_recovery_opens_at(args=[0]).call(transaction_context=ctx)
+    later = window + 30 * 24 * 3600
+
+    tx = contract.request_extension(args=[0, later]).transact(transaction_context=ctx)
+    assert tx_execution_succeeded(tx)
+    # A request alone moves nothing.
+    assert contract.get_recovery_opens_at(args=[0]).call(
+        transaction_context=ctx
+    ) == window
+
+    tx = contract.connect(freelancer).approve_extension(args=[0]).transact(
+        transaction_context=ctx
+    )
+    assert tx_execution_succeeded(tx)
+
+    assert contract.get_milestone_delivery_deadline(args=[0]).call(
+        transaction_context=ctx
+    ) == later
+    assert contract.get_recovery_opens_at(args=[0]).call(
+        transaction_context=ctx
+    ) == later + RECOVERY_GRACE
+    assert contract.get_pending_deadline(args=[0]).call(transaction_context=ctx) == 0
+
+
+def test_submitted_work_reaches_recovery_after_a_refused_extension(
+    ctx, default_account, accounts
+):
+    freelancer = accounts[1]
+    contract = deploy(ctx, freelancer)
+    add_and_fund(ctx, contract)
+    assert tx_execution_succeeded(submit(ctx, contract, freelancer))
+
+    tx = contract.extend_deadline(
+        args=[0, DELIVERY_DEADLINE + 400 * 24 * 3600]
+    ).transact(transaction_context=ctx)
+    assert tx_execution_failed(tx)
+
+    late = at_time(ctx, AFTER_RECOVERY)
+    tx = contract.recover_milestone(args=[0]).transact(transaction_context=late)
+    assert tx_execution_succeeded(tx)
+
+    assert contract.get_milestone_state(args=[0]).call(transaction_context=late) == "expired"
+    assert contract.get_owed(args=[freelancer.address]).call(
+        transaction_context=late
+    ) == GEN // 2
+    assert contract.get_owed(args=[default_account.address]).call(
+        transaction_context=late
+    ) == GEN - GEN // 2

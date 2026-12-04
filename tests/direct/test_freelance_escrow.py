@@ -49,6 +49,22 @@ LOW_SCORE_ALL_MET = (
     ' "score": 5, "reason": "Complete, but the subjective score is low."}'
 )
 
+RECOVERY_GRACE = 14 * 24 * 3600
+TWELVE_CRITERIA = "\n".join("Criterion " + str(n) for n in range(1, 13))
+THIRTEEN_CRITERIA = "\n".join("Criterion " + str(n) for n in range(1, 14))
+
+
+def criterion_answer(count, met=True):
+    """Build the adjudicator answer that judges ``count`` criteria."""
+    entries = []
+    flag = "true" if met else "false"
+    for number in range(1, count + 1):
+        entries.append('{"id": ' + str(number) + ', "met": ' + flag + '}')
+    return (
+        '{"criteria": [' + ", ".join(entries) + '], "score": 90,'
+        ' "reason": "Checked against the delivered page."}'
+    )
+
 
 def deploy_escrow(direct_vm, direct_deploy, sender):
     direct_vm.sender = sender
@@ -126,6 +142,39 @@ def test_add_milestone_rejects_a_past_deadline(
         contract.add_milestone("Hero section", CRITERIA, GEN, 1_000_000_000)
 
 
+def test_more_than_twelve_criteria_are_rejected(
+    direct_vm, direct_deploy, direct_alice
+):
+    """A list that one pass cannot judge is rejected, never truncated."""
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+
+    with direct_vm.expect_revert("too many criteria"):
+        contract.add_milestone("Hero section", THIRTEEN_CRITERIA, GEN, DELIVERY_DEADLINE)
+
+    assert contract.get_milestone_count() == 0
+
+
+def test_every_stored_criterion_is_judged(direct_vm, direct_deploy, direct_alice):
+    """Twelve criteria are stored as twelve items and all twelve are judged."""
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+    contract.add_milestone("Hero section", TWELVE_CRITERIA, GEN, DELIVERY_DEADLINE)
+
+    direct_vm.value = GEN
+    contract.fund_milestone(0)
+    direct_vm.value = 0
+
+    act_as_freelancer(direct_vm)
+    submit(contract)
+
+    mock_judgement(direct_vm, criterion_answer(12))
+    act_as_client(direct_vm, direct_alice)
+    assert contract.judge_milestone(0) == "approved"
+
+    checks = contract.get_milestone_checks(0)
+    assert checks.count("=") == 12
+    assert contract.get_owed(FREELANCER) == GEN
+
+
 def test_fund_milestone_moves_it_to_funded(direct_vm, direct_deploy, direct_alice):
     contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
     add_and_fund(contract, direct_vm)
@@ -164,13 +213,120 @@ def test_only_freelancer_can_submit(direct_vm, direct_deploy, direct_alice):
 def test_client_can_extend_the_deadline(direct_vm, direct_deploy, direct_alice):
     contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
     add_and_fund(contract, direct_vm)
+    window = contract.get_recovery_opens_at(0)
 
     contract.extend_deadline(0, DELIVERY_DEADLINE + 86400)
 
     assert contract.get_milestone_delivery_deadline(0) == DELIVERY_DEADLINE + 86400
+    # The agreed recovery window does not follow the deadline.
+    assert contract.get_recovery_opens_at(0) == window
 
     with direct_vm.expect_revert("must be later than the current one"):
         contract.extend_deadline(0, DELIVERY_DEADLINE)
+
+
+def test_client_extension_cannot_pass_the_recovery_window(
+    direct_vm, direct_deploy, direct_alice
+):
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+    add_and_fund(contract, direct_vm)
+    window = contract.get_recovery_opens_at(0)
+
+    with direct_vm.expect_revert("cannot pass the recovery window"):
+        contract.extend_deadline(0, window + 1)
+
+    assert contract.get_milestone_delivery_deadline(0) == DELIVERY_DEADLINE
+
+
+def test_client_cannot_move_the_deadline_after_submission(
+    direct_vm, direct_deploy, direct_alice
+):
+    """Submitted work keeps its recovery window: the client cannot push it."""
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+    add_and_fund(contract, direct_vm)
+
+    act_as_freelancer(direct_vm)
+    submit(contract)
+
+    act_as_client(direct_vm, direct_alice)
+    with direct_vm.expect_revert("the work was already delivered"):
+        contract.extend_deadline(0, DELIVERY_DEADLINE + 400 * 24 * 3600)
+
+    assert contract.get_milestone_delivery_deadline(0) == DELIVERY_DEADLINE
+    assert contract.get_milestone_state(0) == "submitted"
+
+
+def test_freelancer_approved_extension_moves_the_window(
+    direct_vm, direct_deploy, direct_alice
+):
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+    add_and_fund(contract, direct_vm)
+    window = contract.get_recovery_opens_at(0)
+    later = window + 30 * 24 * 3600
+
+    contract.request_extension(0, later)
+    # A request on its own changes nothing.
+    assert contract.get_pending_deadline(0) == later
+    assert contract.get_recovery_opens_at(0) == window
+    assert contract.get_milestone_delivery_deadline(0) == DELIVERY_DEADLINE
+
+    act_as_freelancer(direct_vm)
+    contract.approve_extension(0)
+
+    assert contract.get_milestone_delivery_deadline(0) == later
+    assert contract.get_recovery_opens_at(0) == later + RECOVERY_GRACE
+    assert contract.get_pending_deadline(0) == 0
+
+
+def test_freelancer_can_decline_an_extension(direct_vm, direct_deploy, direct_alice):
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+    add_and_fund(contract, direct_vm)
+    later = contract.get_recovery_opens_at(0) + 86400
+
+    contract.request_extension(0, later)
+    act_as_freelancer(direct_vm)
+    contract.decline_extension(0)
+
+    assert contract.get_pending_deadline(0) == 0
+    assert contract.get_milestone_delivery_deadline(0) == DELIVERY_DEADLINE
+
+
+def test_only_the_client_can_request_an_extension(
+    direct_vm, direct_deploy, direct_alice
+):
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+    add_and_fund(contract, direct_vm)
+
+    act_as_freelancer(direct_vm)
+    with direct_vm.expect_revert("only the client can ask for an extension"):
+        contract.request_extension(0, DELIVERY_DEADLINE + 86400)
+
+
+def test_only_the_freelancer_can_approve_an_extension(
+    direct_vm, direct_deploy, direct_alice
+):
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+    add_and_fund(contract, direct_vm)
+    contract.request_extension(0, DELIVERY_DEADLINE + 86400)
+
+    act_as_client(direct_vm, direct_alice)
+    with direct_vm.expect_revert("only the freelancer can approve an extension"):
+        contract.approve_extension(0)
+
+
+def test_approved_extension_moves_recovery_too(direct_vm, direct_deploy, direct_alice):
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+    add_and_fund(contract, direct_vm)
+    later = contract.get_recovery_opens_at(0) + 30 * 24 * 3600
+
+    contract.request_extension(0, later)
+    act_as_freelancer(direct_vm)
+    contract.approve_extension(0)
+
+    # Past the old window, before the newly agreed one.
+    direct_vm.warp(AFTER_DEADLINE)
+    with direct_vm.expect_revert("the recovery window has not opened yet"):
+        contract.recover_milestone(0)
 
 
 # ---------------------------------------------------------------------------
@@ -390,6 +546,35 @@ def test_recover_refunds_after_the_last_rejection(
 
     assert contract.get_milestone_state(0) == "expired"
     assert contract.get_owed(to_hex(direct_alice)) == GEN
+
+
+def test_delivered_work_with_an_unreadable_page_reaches_recovery(
+    direct_vm, direct_deploy, direct_alice, direct_charlie
+):
+    """No verdict can be reached, and the client cannot postpone recovery."""
+    contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
+    add_and_fund(contract, direct_vm)
+
+    act_as_freelancer(direct_vm)
+    submit(contract)
+
+    direct_vm.mock_web(r"example\.com/demo", {"status": 503, "body": ""})
+    direct_vm.mock_llm(r"impartial adjudicator", APPROVE_ANSWER)
+    act_as_client(direct_vm, direct_alice)
+    with direct_vm.expect_revert("could not be read"):
+        contract.judge_milestone(0)
+
+    # The client tries to push the recovery window back on their own.
+    with direct_vm.expect_revert("the work was already delivered"):
+        contract.extend_deadline(0, DELIVERY_DEADLINE + 400 * 24 * 3600)
+
+    direct_vm.warp(AFTER_DEADLINE)
+    direct_vm.sender = direct_charlie
+    contract.recover_milestone(0)
+
+    assert contract.get_milestone_state(0) == "expired"
+    assert contract.get_owed(FREELANCER) == GEN // 2
+    assert contract.get_owed(to_hex(direct_alice)) == GEN - GEN // 2
 
 
 def test_recover_cannot_touch_a_settled_milestone(

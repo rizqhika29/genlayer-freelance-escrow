@@ -122,6 +122,7 @@ def test_milestone_views(ctx, default_account, accounts):
     assert contract.get_milestone_attempts_left(args=[0]).call(transaction_context=ctx) == 3
     assert contract.get_milestone_delivery_deadline(args=[0]).call(transaction_context=ctx) == DEADLINE
     assert contract.get_recovery_opens_at(args=[0]).call(transaction_context=ctx) > DEADLINE
+    assert contract.get_pending_deadline(args=[0]).call(transaction_context=ctx) == 0
     assert contract.get_milestone_score(args=[0]).call(transaction_context=ctx) == 0
     assert contract.get_milestone_reason(args=[0]).call(transaction_context=ctx) == ""
     assert contract.get_milestone_checks(args=[0]).call(transaction_context=ctx) == ""
@@ -144,6 +145,43 @@ def test_extend_deadline(ctx, default_account, accounts):
     assert contract.get_milestone_delivery_deadline(args=[0]).call(
         transaction_context=ctx
     ) == DEADLINE + 86400
+
+
+def test_extension_flow(ctx, default_account, accounts):
+    """request → decline, then request → approve, with the window following."""
+    freelancer = accounts[1]
+    contract = deploy(ctx, freelancer)
+    add_and_fund(ctx, contract)
+
+    window = contract.get_recovery_opens_at(args=[0]).call(transaction_context=ctx)
+    later = window + 7 * 24 * 3600
+
+    tx = contract.request_extension(args=[0, later]).transact(transaction_context=ctx)
+    assert tx_execution_succeeded(tx)
+    assert contract.get_pending_deadline(args=[0]).call(transaction_context=ctx) == later
+
+    tx = contract.connect(freelancer).decline_extension(args=[0]).transact(
+        transaction_context=ctx
+    )
+    assert tx_execution_succeeded(tx)
+    assert contract.get_pending_deadline(args=[0]).call(transaction_context=ctx) == 0
+    assert contract.get_milestone_delivery_deadline(args=[0]).call(
+        transaction_context=ctx
+    ) == DEADLINE
+
+    tx = contract.request_extension(args=[0, later]).transact(transaction_context=ctx)
+    assert tx_execution_succeeded(tx)
+    tx = contract.connect(freelancer).approve_extension(args=[0]).transact(
+        transaction_context=ctx
+    )
+    assert tx_execution_succeeded(tx)
+
+    assert contract.get_milestone_delivery_deadline(args=[0]).call(
+        transaction_context=ctx
+    ) == later
+    assert contract.get_recovery_opens_at(args=[0]).call(
+        transaction_context=ctx
+    ) == later + 14 * 24 * 3600
 
 
 def test_three_rejections_then_refund(ctx, reject_ctx, default_account, accounts):

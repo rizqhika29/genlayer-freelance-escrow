@@ -25,9 +25,17 @@ Flow
 6. Whoever is owed GEN calls `withdraw()` to receive it. Payouts are pulled
    instead of pushed, so a failing transfer can simply be retried and never
    leaves the escrow half settled.
-7. If a milestone can no longer progress (nothing delivered, or no verdict could
-   ever be reached), anyone can call `recover_milestone` once the delivery
-   deadline plus RECOVERY_GRACE has passed. The money never stays locked.
+7. Deadline extensions are bounded. The recovery window is agreed when the
+   milestone is created (`delivery_deadline + RECOVERY_GRACE`) and stored in
+   `recovery_deadline`. The client may move the delivery deadline alone only
+   while the milestone is `draft` or `funded`, and only up to that stored
+   window. Once the work has been delivered (`submitted` or
+   `revision_required`) the client cannot move the deadline alone at all:
+   `request_extension` proposes a later deadline and only `approve_extension`
+   (freelancer) moves the deadline and the window together.
+8. If a milestone can no longer progress (nothing delivered, or no verdict could
+   ever be reached), anyone can call `recover_milestone` once the agreed
+   recovery window has opened. The money never stays locked.
 
 Consensus notes
 ---------------
@@ -37,6 +45,11 @@ Consensus notes
   (`_criteria_items`), deterministically on every node. The model must return
   one entry per item, and validators compare that whole boolean vector exactly,
   so a leader cannot pass by ignoring a criterion.
+- No criterion is ever dropped. `_criteria_items` returns every stored line, a
+  milestone with more than MAX_CRITERIA_ITEMS lines is rejected when it is
+  created, and `judge_milestone` refuses to judge a stored milestone whose
+  criteria do not fit in one pass, so a partially judged list can never be
+  paid out.
 - The verdict is not taken from the model: it is derived from the criteria
   vector (`approve` iff all met). The model cannot approve a failed criterion.
 - Only the diagnostic score keeps a tolerance (SCORE_TOLERANCE). The reason text
@@ -62,7 +75,8 @@ ERROR_LLM = "[LLM_ERROR]"         # unusable LLM output, always force a retry
 MAX_ATTEMPTS = 3                  # submissions allowed per milestone
 SCORE_TOLERANCE = 20              # points of LLM score difference we tolerate
 MAX_PAGE_CHARS = 12000            # deliverable content kept for the prompt
-MAX_CRITERIA_ITEMS = 12           # acceptance criteria judged per milestone
+MAX_CRITERIA_ITEMS = 12           # acceptance criteria judged per milestone;
+                                  # more than this is rejected, never truncated
 RECOVERY_GRACE = 14 * 24 * 3600   # seconds after the deadline before recovery
 HALF_DIVISOR = 2
 
@@ -73,7 +87,6 @@ MAX_CRITERIA = 2000
 MAX_NOTE = 2000
 MAX_URL = 500
 MAX_REASON = 800
-MAX_CHECKS = 200
 
 
 # ---------------------------------------------------------------------------
@@ -107,7 +120,10 @@ class Milestone:
     score: u32
     reason: str
     checks: str             # verified per-criterion vector, e.g. "1=1;2=0"
-    delivery_deadline: u256  # unix seconds, set by the client
+    delivery_deadline: u256  # unix seconds, moved by the client (bounded)
+    recovery_deadline: u256  # unix seconds, the agreed recovery window: only a
+                             # freelancer-approved extension moves it
+    pending_deadline: u256   # proposed deadline waiting for the freelancer
 
 
 def _empty_milestone() -> Milestone:
@@ -123,6 +139,8 @@ def _empty_milestone() -> Milestone:
         reason="",
         checks="",
         delivery_deadline=u256(0),
+        recovery_deadline=u256(0),
+        pending_deadline=u256(0),
     )
 
 
@@ -161,8 +179,12 @@ def _as_int(value, default: int = 0) -> int:
 def _criteria_items(criteria: str) -> list[str]:
     """Split the acceptance criteria into stable, numbered items.
 
-    One criterion per line. The same text produces the same items on every
-    node, which is what lets validators compare the judged vector.
+    One criterion per line, and every line is returned: nothing is dropped
+    here. A criterion that is dropped is a requirement nobody judges while the
+    milestone can still be paid out, so a milestone that carries more criteria
+    than one pass can judge is rejected by `add_milestone` instead of being
+    truncated. The same text produces the same items on every node, which is
+    what lets validators compare the judged vector.
     """
     items = []
     for line in criteria.split("\n"):
@@ -171,7 +193,7 @@ def _criteria_items(criteria: str) -> list[str]:
             text = text[1:].strip()
         if text:
             items.append(text)
-    return items[:MAX_CRITERIA_ITEMS]
+    return items
 
 
 def _criteria_lines(items: list[str]) -> str:
@@ -270,7 +292,7 @@ def _parse_judgement(raw, item_count: int) -> dict:
     reason = str(raw.get("reason", "")).strip()[:MAX_REASON]
     return {
         "verdict": verdict,
-        "checks": checks[:MAX_CHECKS],
+        "checks": checks,
         "score": score,
         "reason": reason,
     }
@@ -388,13 +410,21 @@ class FreelanceEscrow(gl.Contract):
             reason="",
             checks="",
             delivery_deadline=u256(int(delivery_deadline)),
+            recovery_deadline=u256(int(delivery_deadline) + RECOVERY_GRACE),
+            pending_deadline=u256(0),
         )
         self.milestone_count = u32(index + 1)
         return u32(index)
 
     @gl.public.write
     def extend_deadline(self, index: u32, new_deadline: u256) -> None:
-        """Give the freelancer more time instead of falling back to recovery."""
+        """Give the freelancer more time without touching the agreed window.
+
+        The client may do this alone only before the work is delivered, and only
+        up to the recovery window agreed when the milestone was created. Work
+        that is already delivered keeps its recovery window, so a client can
+        never postpone recovery by moving the deadline on their own.
+        """
         if gl.message.sender_address != self.client:
             raise gl.vm.UserError(ERROR_EXPECTED + " only the client can move the deadline")
 
@@ -406,8 +436,80 @@ class FreelanceEscrow(gl.Contract):
             raise gl.vm.UserError(ERROR_EXPECTED + " milestone is already settled")
         if int(new_deadline) <= int(milestone.delivery_deadline):
             raise gl.vm.UserError(ERROR_EXPECTED + " the new deadline must be later than the current one")
+        if milestone.state in ("submitted", "revision_required"):
+            raise gl.vm.UserError(
+                ERROR_EXPECTED + " the work was already delivered, the client cannot move "
+                "the deadline alone: ask the freelancer to approve an extension"
+            )
+        if milestone.state == "funded" and int(new_deadline) > int(milestone.recovery_deadline):
+            raise gl.vm.UserError(
+                ERROR_EXPECTED + " the new deadline cannot pass the recovery window: "
+                "ask the freelancer to approve an extension"
+            )
 
         self.milestones[key].delivery_deadline = u256(int(new_deadline))
+        if milestone.state == "draft":
+            # Nothing is funded yet, so the agreed window moves with the deadline.
+            self.milestones[key].recovery_deadline = u256(int(new_deadline) + RECOVERY_GRACE)
+
+    @gl.public.write
+    def request_extension(self, index: u32, new_deadline: u256) -> None:
+        """Ask the freelancer to agree on a deadline, and a window, past the
+        current one. Nothing moves until the freelancer approves it, so a pending
+        request can never postpone recovery on its own."""
+        if gl.message.sender_address != self.client:
+            raise gl.vm.UserError(ERROR_EXPECTED + " only the client can ask for an extension")
+
+        key = str(index)
+        milestone = self.milestones.get(key, _empty_milestone())
+        if milestone.title == "":
+            raise gl.vm.UserError(ERROR_EXPECTED + " unknown milestone")
+        if milestone.state in ("approved", "refunded", "expired"):
+            raise gl.vm.UserError(ERROR_EXPECTED + " milestone is already settled")
+        if int(new_deadline) <= int(milestone.delivery_deadline):
+            raise gl.vm.UserError(ERROR_EXPECTED + " the new deadline must be later than the current one")
+
+        self.milestones[key].pending_deadline = u256(int(new_deadline))
+
+    @gl.public.write
+    def approve_extension(self, index: u32) -> None:
+        """The freelancer accepts the requested deadline: the delivery deadline
+        and the recovery window move together, never earlier than they are."""
+        if gl.message.sender_address != self.freelancer:
+            raise gl.vm.UserError(ERROR_EXPECTED + " only the freelancer can approve an extension")
+
+        key = str(index)
+        milestone = self.milestones.get(key, _empty_milestone())
+        if milestone.title == "":
+            raise gl.vm.UserError(ERROR_EXPECTED + " unknown milestone")
+        if milestone.state in ("approved", "refunded", "expired"):
+            raise gl.vm.UserError(ERROR_EXPECTED + " milestone is already settled")
+        pending = int(milestone.pending_deadline)
+        if pending == 0:
+            raise gl.vm.UserError(ERROR_EXPECTED + " no extension was requested")
+
+        window = pending + RECOVERY_GRACE
+        if window < int(milestone.recovery_deadline):
+            window = int(milestone.recovery_deadline)
+
+        self.milestones[key].delivery_deadline = u256(pending)
+        self.milestones[key].recovery_deadline = u256(window)
+        self.milestones[key].pending_deadline = u256(0)
+
+    @gl.public.write
+    def decline_extension(self, index: u32) -> None:
+        """The freelancer refuses the requested deadline: nothing moves."""
+        if gl.message.sender_address != self.freelancer:
+            raise gl.vm.UserError(ERROR_EXPECTED + " only the freelancer can decline an extension")
+
+        key = str(index)
+        milestone = self.milestones.get(key, _empty_milestone())
+        if milestone.title == "":
+            raise gl.vm.UserError(ERROR_EXPECTED + " unknown milestone")
+        if int(milestone.pending_deadline) == 0:
+            raise gl.vm.UserError(ERROR_EXPECTED + " no extension was requested")
+
+        self.milestones[key].pending_deadline = u256(0)
 
     @gl.public.write.payable
     def fund_milestone(self, index: u32) -> None:
@@ -486,6 +588,13 @@ class FreelanceEscrow(gl.Contract):
         amount = milestone.amount
         items = _criteria_items(criteria)
         item_count = len(items)
+        # Every stored criterion has to be judged in one pass. A milestone whose
+        # stored criteria cannot be judged in one pass is never paid out: it
+        # waits for the recovery window instead of dropping a criterion.
+        if item_count < 1 or item_count > MAX_CRITERIA_ITEMS:
+            raise gl.vm.UserError(
+                ERROR_EXPECTED + " the stored acceptance criteria cannot be judged in one pass"
+            )
 
         def leader_fn():
             page = ""
@@ -526,7 +635,7 @@ class FreelanceEscrow(gl.Contract):
         result = gl.vm.run_nondet_unsafe(leader_fn, validator_fn)
 
         verdict = result.get("verdict", "")
-        checks = str(result.get("checks", ""))[:MAX_CHECKS]
+        checks = str(result.get("checks", ""))
         score = max(0, min(100, _as_int(result.get("score", 0))))
         reason = str(result.get("reason", ""))[:MAX_REASON]
 
@@ -536,6 +645,7 @@ class FreelanceEscrow(gl.Contract):
 
         if verdict == "approve":
             self.milestones[key].state = "approved"
+            self.milestones[key].pending_deadline = u256(0)
             self.released_total = self.released_total + amount
             # Pull payment: the money is credited here and leaves the contract
             # when the freelancer calls withdraw().
@@ -562,13 +672,17 @@ class FreelanceEscrow(gl.Contract):
             raise gl.vm.UserError(ERROR_EXPECTED + " only a failed milestone can be refunded")
 
         self.milestones[key].state = "refunded"
+        self.milestones[key].pending_deadline = u256(0)
         self.owed[self.client] = self.owed.get(self.client, u256(0)) + milestone.amount
 
     @gl.public.write
     def recover_milestone(self, index: u32) -> None:
         """Last-resort settlement so funded GEN can never stay locked.
 
-        Anyone may call it, only after the delivery deadline plus RECOVERY_GRACE:
+        Anyone may call it, but only after the agreed recovery window
+        (`recovery_deadline`: the delivery deadline plus RECOVERY_GRACE, moved
+        only when the freelancer approved an extension). A client cannot push
+        that window back by moving the delivery deadline alone:
         - nothing was ever delivered        -> the client gets the milestone back
         - the last verdict rejected the work -> the client gets it back
         - work was delivered but never judged -> split evenly, the verdict is
@@ -585,8 +699,9 @@ class FreelanceEscrow(gl.Contract):
         if state not in ("funded", "submitted", "revision_required"):
             raise gl.vm.UserError(ERROR_EXPECTED + " milestone cannot be recovered in this state")
 
-        deadline = int(milestone.delivery_deadline)
-        if _now() < deadline + RECOVERY_GRACE:
+        # The agreed window, not delivery_deadline + RECOVERY_GRACE: a client
+        # that moved the deadline cannot postpone recovery this way.
+        if _now() < int(milestone.recovery_deadline):
             raise gl.vm.UserError(ERROR_EXPECTED + " the recovery window has not opened yet")
 
         amount = milestone.amount
@@ -599,12 +714,14 @@ class FreelanceEscrow(gl.Contract):
                 )
             self.owed[self.client] = self.owed.get(self.client, u256(0)) + client_part
             self.milestones[key].state = "expired"
+            self.milestones[key].pending_deadline = u256(0)
             self.milestones[key].reason = "recovered after the deadline: no verdict was reached"
             return
 
         # Nothing delivered, or the last consensus verdict rejected the work.
         self.owed[self.client] = self.owed.get(self.client, u256(0)) + amount
         self.milestones[key].state = "expired"
+        self.milestones[key].pending_deadline = u256(0)
         self.milestones[key].reason = "recovered after the deadline: nothing payable to the freelancer"
 
     @gl.public.write
@@ -722,8 +839,11 @@ class FreelanceEscrow(gl.Contract):
 
     @gl.public.view
     def get_recovery_opens_at(self, index: u32) -> u256:
-        deadline = int(self.milestones.get(str(index), _empty_milestone()).delivery_deadline)
-        return u256(deadline + RECOVERY_GRACE)
+        return self.milestones.get(str(index), _empty_milestone()).recovery_deadline
+
+    @gl.public.view
+    def get_pending_deadline(self, index: u32) -> u256:
+        return self.milestones.get(str(index), _empty_milestone()).pending_deadline
 
     @gl.public.view
     def get_now(self) -> u256:

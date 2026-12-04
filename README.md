@@ -23,6 +23,9 @@ re-runs the same block and compares that judgement.
 
 The record is written by `tests/deploy/` when CI deploys from the wallet in the
 `ACCOUNT_PRIVATE_KEY_1` secret, so the address above belongs to that wallet.
+The deploy job runs whenever that record does not describe the contract in the
+repo, and it rewrites this table, so the address here is always the deployment
+of the source that was submitted.
 
 Dependency header used by the contract:
 
@@ -36,7 +39,8 @@ Dependency header used by the contract:
    freelancer address.
 2. The client adds a milestone: `add_milestone(title, criteria, amount,
    delivery_deadline)`. Criteria are written one per line; the contract splits
-   them into numbered items 1..N (at most 12).
+   them into numbered items 1..N. A 13th criterion is rejected, never truncated,
+   so every stored criterion is judged before the milestone can be paid.
 3. The client funds the milestone: `fund_milestone(index)` with exactly `amount`
    GEN attached (payable, the amount must match).
 4. The freelancer submits a link to the work before the deadline:
@@ -45,7 +49,14 @@ Dependency header used by the contract:
 6. Approve credits the amount to the freelancer inside the contract. Reject lets
    the freelancer resubmit (at most 3 attempts); after the last rejection the
    client takes the money back with `refund_milestone(index)`.
-7. Whoever is owed GEN calls `withdraw()` to receive it. Payouts are pulled, not
+7. Deadlines can move, but recovery cannot be postponed by one side:
+   `extend_deadline(index, new_deadline)` is client-only, only while the
+   milestone is `draft` or `funded`, and never past the recovery window agreed
+   at step 2 (`delivery_deadline + 14 days`). Once the work is delivered the
+   client cannot move the deadline alone at all: `request_extension` stores a
+   proposal, and `approve_extension` (freelancer) moves the deadline and the
+   window together; `decline_extension` clears the proposal.
+8. Whoever is owed GEN calls `withdraw()` to receive it. Payouts are pulled, not
    pushed, so a failing transfer can be retried.
 
 ## How consensus works
@@ -89,7 +100,13 @@ Writes:
 
 - `add_milestone(title: str, criteria: str, amount: u256, delivery_deadline: u256) -> u32`
   — client only; the deadline is unix seconds and must be in the future.
-- `extend_deadline(index: u32, new_deadline: u256) -> None` — client only.
+- `extend_deadline(index: u32, new_deadline: u256) -> None` — client only, before
+  delivery and never past the agreed recovery window.
+- `request_extension(index: u32, new_deadline: u256) -> None` — client only;
+  stores a proposal and moves nothing.
+- `approve_extension(index: u32) -> None` — freelancer only; moves the delivery
+  deadline and the recovery window together.
+- `decline_extension(index: u32) -> None` — freelancer only; clears the proposal.
 - `fund_milestone(index: u32) -> None` — payable, must send exactly `amount`.
 - `submit_deliverable(index: u32, deliverable_url: str, note: str) -> None` — freelancer only, before the deadline.
 - `judge_milestone(index: u32) -> str` — client or freelancer; returns
@@ -106,7 +123,8 @@ Views:
 - `get_milestone_count()`
 - `get_milestone_title/criteria/amount/state/deliverable_url/note/attempts/score/reason/checks(index)`
 - `get_milestone_attempts_left(index)`, `get_milestone_delivery_deadline(index)`,
-  `get_recovery_opens_at(index)`, `get_now()`
+  `get_recovery_opens_at(index)` — the agreed window, `get_pending_deadline(index)`
+  — a proposal that was not approved yet, `get_now()`
 
 Milestone state: `draft` → `funded` → `submitted` → (`approved` |
 `revision_required` → … | `failed` → `refunded`), plus `expired` for recovery.
@@ -125,10 +143,23 @@ Milestone state: `draft` → `funded` → `submitted` → (`approved` |
   `recover_milestone` is intentionally open to anyone because its amounts are
   deterministic, not discretionary, and it is what prevents locked funds.
 - **Funds cannot stay locked.** If adjudication never reaches consensus (dead
-  source) or the freelancer never delivers, `recover_milestone` opens after
-  `delivery_deadline + 14 days`: nothing delivered → client gets 100%; the last
-  verdict rejected the work → client gets 100%; work delivered but never judged →
-  split evenly.
+  source) or the freelancer never delivers, `recover_milestone` opens after the
+  agreed recovery window: nothing delivered → client gets 100%; the last verdict
+  rejected the work → client gets 100%; work delivered but never judged → split
+  evenly.
+- **Recovery cannot be postponed by one party.** The window is agreed when the
+  milestone is created (`delivery_deadline + 14 days`) and stored on the
+  milestone. `extend_deadline` is client-only, works only while the milestone is
+  `draft` or `funded`, and cannot pass that stored window. Once the work has been
+  delivered the client cannot move the deadline alone at all: `request_extension`
+  only stores a proposal, and only `approve_extension` (freelancer) moves the
+  deadline and the window together. A pending proposal moves nothing, and
+  `decline_extension` clears it. Submitted work therefore always reaches its
+  recovery window, even when the page cannot be read and no verdict is possible.
+- **Criteria are never truncated.** `_criteria_items` returns every stored line,
+  `add_milestone` rejects a 13th criterion instead of dropping it, and
+  `judge_milestone` refuses to judge a milestone whose stored criteria do not fit
+  in one pass, so no stored criterion can be skipped while the milestone is paid.
 - **Input limits.** Title 200, brief 8,000, criteria 2,000 (max 12 lines), note
   2,000, URL 500 characters.
 - **No floats.** Scores and amounts are integers; there is no `/` division that
@@ -143,6 +174,7 @@ tests/integration/                 end-to-end and adversarial tests on studionet
 tests/deploy/                      real deployment that records the evidence
 deployments/                       committed deployment record (address, receipt)
 scripts/write_env.py               builds .env for the wallet network
+scripts/update_readme.py            rewrites the address table above
 gltest.config.yaml                 keyless studionet config
 gltest.wallet.config.yaml          wallet template (copied in by CI when the secret exists)
 .github/workflows/ci.yml           lint, unit, integration and deploy jobs
@@ -155,18 +187,27 @@ Three layers, all run by CI.
 ### 1. Direct mode (unit tests)
 
 `pytest tests/direct -v` — the contract runs directly in Python, no Docker and no
-network, about 1 second for 25 tests.
+network, about 2 seconds for 35 tests.
 
 | Test | What it checks |
 |---|---|
 | `test_deploy_stores_job_details` | deployment stores client, freelancer, title, brief; counters start at zero |
 | `test_add_milestone_starts_in_draft` | a new milestone is `draft`, stores amount, deadline and the recovery time |
 | `test_add_milestone_rejects_a_past_deadline` | a deadline in the past is rejected |
+| `test_more_than_twelve_criteria_are_rejected` | 13 criteria are rejected, not truncated |
+| `test_every_stored_criterion_is_judged` | 12 criteria are stored as 12 items and all 12 are judged |
 | `test_fund_milestone_moves_it_to_funded` | funding moves `draft` → `funded` and adds to `funded_total` |
 | `test_fund_with_wrong_amount_reverts` | paying a different amount than `amount` reverts |
 | `test_only_client_can_add_milestone` | the freelancer cannot add milestones |
 | `test_only_freelancer_can_submit` | the client cannot submit work |
-| `test_client_can_extend_the_deadline` | the client can move the deadline forward, not backwards |
+| `test_client_can_extend_the_deadline` | the client can move the deadline forward, not backwards, and the agreed window stays |
+| `test_client_extension_cannot_pass_the_recovery_window` | a client extension past the agreed window is rejected |
+| `test_client_cannot_move_the_deadline_after_submission` | submitted work keeps its recovery window |
+| `test_freelancer_approved_extension_moves_the_window` | a request alone moves nothing; approval moves deadline and window |
+| `test_freelancer_can_decline_an_extension` | a declined request leaves the deadline unchanged |
+| `test_only_the_client_can_request_an_extension` | the freelancer cannot propose a deadline |
+| `test_only_the_freelancer_can_approve_an_extension` | the client cannot approve its own request |
+| `test_approved_extension_moves_recovery_too` | recovery stays closed until the newly agreed window |
 | `test_freelancer_submits_deliverable` | submission stores url + note, increments attempts, state → `submitted` |
 | `test_submit_after_the_deadline_reverts` | submitting after the deadline is rejected |
 | `test_judge_approves_every_criterion_and_credits_the_freelancer` | all criteria met → `approved`, `checks == "1=1;2=1;"`, balance credited |
@@ -180,6 +221,7 @@ network, about 1 second for 25 tests.
 | `test_recover_refunds_an_undelivered_milestone` | nothing delivered → the client gets 100% |
 | `test_recover_splits_work_that_was_never_judged` | delivered but never judged → 50/50 split |
 | `test_recover_refunds_after_the_last_rejection` | last verdict rejected → the client gets 100% |
+| `test_delivered_work_with_an_unreadable_page_reaches_recovery` | an unreadable page blocks the verdict, the client cannot extend, and recovery still splits 50/50 |
 | `test_recover_cannot_touch_a_settled_milestone` | an approved milestone cannot be recovered |
 | `test_validator_agrees_with_identical_mocks` | identical web + LLM answers → validator accepts |
 | `test_validator_disagrees_when_a_criterion_flips` | one flipped criterion → validator rejects |
@@ -193,7 +235,7 @@ Cheatcodes used: `direct_vm.sender`, `direct_vm.value`, `direct_vm.warp`,
 ### 2. Integration and adversarial (studionet)
 
 `gltest tests/integration -v --network studionet` — real deploy, real
-transactions, real consensus pipeline (about 5 minutes).
+transactions, real consensus pipeline (about 12 minutes).
 
 | Test | What it checks |
 |---|---|
@@ -203,6 +245,11 @@ transactions, real consensus pipeline (about 5 minutes).
 | `test_double_judge_is_rejected` | judging twice fails; the first verdict stands |
 | `test_recovery_before_the_window_is_rejected` | recovery before deadline + 14 days fails on chain |
 | `test_recovery_after_the_window_refunds_the_client` | recovery after the window expires the milestone and credits the client |
+| `test_more_than_twelve_criteria_are_rejected` | 13 criteria fail on chain and no milestone is stored |
+| `test_client_cannot_extend_after_submission` | submitted work cannot have its deadline moved by the client |
+| `test_client_extension_cannot_pass_the_recovery_window` | a client extension past the agreed window is rejected |
+| `test_freelancer_approved_extension_moves_the_window` | a request alone moves nothing; approval moves deadline and window |
+| `test_submitted_work_reaches_recovery_after_a_refused_extension` | a refused extension still leaves the window open and the work is split 50/50 |
 
 The suite mocks the validators (`batch_create_mock_validators` with deterministic
 web + LLM answers), so results are reproducible and cost no LLM tokens, while
@@ -232,6 +279,7 @@ cannot simulate.
 | `test_every_view_answers` | client, freelancer, title, brief, counters, balance, owed and `get_now` all answer on a fresh contract |
 | `test_milestone_views` | title, criteria, amount, state, attempts, attempts left, deadline, recovery time, score, reason, checks, url and note for one milestone |
 | `test_extend_deadline` | the client moves the deadline and the new value is stored |
+| `test_extension_flow` | request → decline → request → approve; only the approval moves the deadline and the window |
 | `test_three_rejections_then_refund` | three rejected submissions end in `failed`, then `refund_milestone` credits the client |
 | `test_withdraw_moves_the_gen` | approval credits the freelancer, `withdraw()` sends the GEN, the owed balance returns to zero and `withdrawn_total` records it |
 

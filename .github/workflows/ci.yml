@@ -109,11 +109,12 @@ jobs:
 
   deploy:
     name: Deploy with the studionet wallet
-    # Real deployment from the wallet in ACCOUNT_PRIVATE_KEY_1. The record it
-    # writes under deployments/ is committed back to the repo for the portal
-    # submission. Without the secret the job reports a warning and does nothing.
-    # Manual only, so the recorded address stays stable between pushes.
-    if: github.event_name == 'workflow_dispatch'
+    # Real deployment from the wallet in ACCOUNT_PRIVATE_KEY_1. It runs whenever
+    # the committed deployment does not describe the contract in the repo, so the
+    # address in README.md and the record under deployments/ always match the
+    # source that was submitted. Pull requests are skipped because the job commits
+    # the record back. Without the secret the job reports a warning and stops.
+    if: github.event_name != 'pull_request'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -129,8 +130,25 @@ jobs:
       - name: Install GenVM tooling
         run: pip install -r requirements.txt
 
+      - name: Check whether the record matches the source
+        id: record
+        run: |
+          SOURCE=$(sha256sum contracts/freelance_escrow.py | cut -d' ' -f1)
+          RECORDED=""
+          if [ -f deployments/freelance-escrow.studionet.json ]; then
+            RECORDED=$(python -c "import json;print(json.load(open('deployments/freelance-escrow.studionet.json'))['source_sha256'])")
+          fi
+          if [ "$SOURCE" = "$RECORDED" ]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "The committed deployment already matches this source."
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "This source has no deployment record yet."
+          fi
+
       - name: Prepare the wallet
         id: wallet
+        if: steps.record.outputs.needed == 'true'
         env:
           KEY: ${{ secrets.ACCOUNT_PRIVATE_KEY_1 }}
         run: |
@@ -147,16 +165,20 @@ jobs:
         if: steps.wallet.outputs.present == 'true'
         run: gltest tests/deploy -v --network studionet_wallet
 
+      - name: Update the address in the README
+        if: steps.wallet.outputs.present == 'true'
+        run: python scripts/update_readme.py
+
       - name: Commit the deployment record
         if: steps.wallet.outputs.present == 'true'
         run: |
           rm -f .env
           git config user.name "genlayer-ci"
           git config user.email "genlayer-ci@users.noreply.github.com"
-          git add deployments
+          git add deployments README.md
           if git diff --staged --quiet; then
             echo "No new deployment to record."
           else
-            git commit -m "Record studionet deployment"
+            git commit -m "Record the deployment of the current source"
             git push
           fi
