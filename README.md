@@ -266,11 +266,8 @@ Two config files:
   and writes `.env` through `scripts/write_env.py` only when the secret exists:
   the client is your wallet (`ACCOUNT_PRIVATE_KEY_1`), while the freelancer and
   the outsider are deterministic child keys derived from it, so one secret is
-  enough for the three-party tests. The template runs `leader_only`: the hosted
-  Studio allows 30 requests per minute per address, and a CI runner shares its
-  address with other jobs. Validator agreement is covered by the direct mode
-  tests (`run_validator`), so on chain this suite covers the state machine and
-  the transfers, and a run that stops within two minutes is retried by CI.
+  enough for the three-party tests. A run that stops within two minutes is
+  retried by CI, because the hosted Studio allows 30 requests per minute.
 
 ### 3. Method coverage (studionet)
 
@@ -303,8 +300,8 @@ evidence linked in the GenLayer portal submission.
 |---|---|
 | `lint` | `genvm-lint check` plus `genvm-lint schema`, uploading the ABI as an artifact |
 | `test` | `pytest tests/direct -v` |
-| `deploy` | first, and only when the committed record does not describe this source: a real deployment from the wallet, then it commits `deployments/` and the address above |
-| `integration` | after the deploy: `gltest tests/integration --network studionet_wallet` when the secret exists, otherwise the keyless `studionet`; a run that stops within two minutes is retried, because the hosted Studio allows 30 requests per minute |
+| `deploy` | manual (*Actions → Run workflow*), when the market repository is not using the wallet: a real deployment from the wallet, then it commits `deployments/` and the address above |
+| `integration` | `gltest tests/integration --network studionet_wallet` when the secret exists, otherwise the keyless `studionet`; a run that stops within two minutes is retried, because the hosted Studio allows 30 requests per minute |
 
 The key never enters the repo or the chat: put it in *Settings → Secrets and
 variables → Actions* as `ACCOUNT_PRIVATE_KEY_1` (the hex private key of your

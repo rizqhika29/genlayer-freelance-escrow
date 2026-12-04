@@ -74,11 +74,8 @@ jobs:
 
   integration:
     name: Integration tests (studionet)
-    # After the deploy, so the two jobs never send transactions from the same
-    # wallet account at the same time, and a refused deploy never blocks the
-    # suite (it runs even when the deploy failed).
-    if: always()
-    needs: deploy
+    # Talks to the real GenLayer Studio network. Studionet accounts are
+    # auto-generated, so no private key is needed for this job.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -133,13 +130,13 @@ jobs:
 
   deploy:
     name: Deploy with the studionet wallet
-    # Real deployment from the wallet in ACCOUNT_PRIVATE_KEY_1. It runs first,
-    # on every push, so the address in README.md and the record under
-    # deployments/ always describe the contract in the repo, and so the wallet
-    # sends this one transaction before the integration suite starts using the
-    # same account. Pull requests are skipped because the job commits the record.
-    # Without the secret it reports a warning and stops.
-    if: github.event_name != 'pull_request'
+    # Manual, because both repositories deploy from the same wallet account: a
+    # run started while the market repository's integration suite is deploying
+    # collides on the account's nonce, and the loser's deploy is reported as
+    # reverted. Start it from the Actions tab when the other repository is
+    # idle; it deploys the contract in the repo and commits the address it
+    # records under deployments/ together with the table in README.md.
+    if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
     runs-on: ubuntu-latest
