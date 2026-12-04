@@ -68,12 +68,39 @@ PROBE = (
 )
 
 
+def _fee_preset():
+    """Ask the SDK for the fee distribution of this deploy.
+
+    Studio charges a fee for a deploy since the update: a submission without a
+    distribution is rejected as FeesDistributionMissing, so it carries one. The
+    SDK derives the fee value from the network's own fee configuration.
+    """
+    from gltest.clients import get_gl_client
+
+    client = get_gl_client()
+    for name in ("estimate_transaction_fees", "estimate_deploy_fees"):
+        estimate_fees = getattr(client, name, None)
+        if estimate_fees is None:
+            continue
+        try:
+            return estimate_fees(
+                {
+                    "leaderTimeunitsAllocation": 100,
+                    "validatorTimeunitsAllocation": 200,
+                }
+            )
+        except Exception as error:
+            print("fee estimate failed:", error)
+    print("the SDK exposes no fee estimate, deploying without a distribution")
+    return None
+
+
 def test_a_minimal_contract_deploys(default_account):
     """Tells a deploy problem in this contract apart from the network."""
     from gltest.contracts.contract_factory import ContractFactory
 
     factory = ContractFactory(contract_name="Probe", contract_code=PROBE)
-    receipt = factory.deploy_contract_tx(args=[5])
+    receipt = factory.deploy_contract_tx(args=[5], fees=_fee_preset())
     assert tx_execution_succeeded(receipt)
     assert extract_contract_address(receipt)
 
@@ -84,7 +111,8 @@ def test_deploy_and_record(default_account):
 
     try:
         receipt = get_contract_factory("FreelanceEscrow").deploy_contract_tx(
-            args=[JOB_TITLE, JOB_SPEC, FREELANCER]
+            args=[JOB_TITLE, JOB_SPEC, FREELANCER],
+            fees=_fee_preset(),
         )
     except Exception as error:
         _trace_rejected_deploy(error)

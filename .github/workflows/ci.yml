@@ -130,13 +130,12 @@ jobs:
 
   deploy:
     name: Deploy with the studionet wallet
-    # Manual, because both repositories deploy from the same wallet account: a
-    # run started while the market repository's integration suite is deploying
-    # collides on the account's nonce, and the loser's deploy is reported as
-    # reverted. Start it from the Actions tab when the other repository is
-    # idle; it deploys the contract in the repo and commits the address it
-    # records under deployments/ together with the table in README.md.
-    if: github.event_name == 'workflow_dispatch'
+    # Real deployment from the wallet in ACCOUNT_PRIVATE_KEY_1, with the fee
+    # distribution that studionet now requires. Every push redeploys this
+    # source, and the job commits the address it records under deployments/
+    # together with the table in README.md. Pull requests are skipped because
+    # the job commits the record back.
+    if: github.event_name != 'pull_request'
     permissions:
       contents: write
     runs-on: ubuntu-latest

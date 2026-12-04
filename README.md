@@ -23,9 +23,19 @@ re-runs the same block and compares that judgement.
 
 The record is written by `tests/deploy/` when CI deploys from the wallet in the
 `ACCOUNT_PRIVATE_KEY_1` secret, so the address above belongs to that wallet.
-The deploy job runs whenever that record does not describe the contract in the
-repo, and it rewrites this table, so the address here is always the deployment
-of the source that was submitted.
+It is the last recorded deployment, of an earlier source: **studionet started
+charging a fee for a deploy since the update**, and a submission without a fee
+distribution is rejected as `FeesDistributionMissing`. The deploy job now sends a
+fee distribution that the SDK derives from the network's fee configuration, and
+it rewrites this table.
+
+Dependency pins used by CI (the SDK has to be the release that can carry a fee
+for a deploy):
+
+```
+genlayer-py==0.19.2
+genlayer-test==0.30.2
+```
 
 Dependency header used by the contract:
 
@@ -289,7 +299,10 @@ cannot simulate.
 `gltest tests/deploy -v --network studionet_wallet` — deploys the contract from
 the configured wallet and writes `deployments/freelance-escrow.studionet.json`
 and `.md` containing the address, deployer, chain id, timestamp, source sha256
-and the full deploy receipt. CI commits that record, which is the deployment
+and the full deploy receipt. Since the Studio update charges a fee for a deploy,
+the submission carries a fee distribution that the SDK derives from the network's
+fee configuration; without it the deploy is rejected as
+`FeesDistributionMissing`. CI commits that record, which is the deployment
 evidence linked in the GenLayer portal submission.
 
 ## CI
@@ -300,7 +313,7 @@ evidence linked in the GenLayer portal submission.
 |---|---|
 | `lint` | `genvm-lint check` plus `genvm-lint schema`, uploading the ABI as an artifact |
 | `test` | `pytest tests/direct -v` |
-| `deploy` | manual (*Actions → Run workflow*), when the market repository is not using the wallet: a real deployment from the wallet, then it commits `deployments/` and the address above |
+| `deploy` | on every push: a real deployment from the wallet with a fee distribution, then it commits `deployments/` and the address above |
 | `integration` | `gltest tests/integration --network studionet_wallet` when the secret exists, otherwise the keyless `studionet`; a run that stops within two minutes is retried, because the hosted Studio allows 30 requests per minute |
 
 The key never enters the repo or the chat: put it in *Settings → Secrets and
