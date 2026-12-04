@@ -5,7 +5,29 @@ distribution and fee value with it, and a gasless Studio answers without them
 (``quote.gasless``). The estimate comes from the SDK's own write simulation, so
 the values match the network's current price policy, and every helper in this
 suite passes them to ``transact``.
+
+Studionet exposes no fee policy (no ``fee_manager_contract`` and no
+``sim_getFeeConfig``), so a write there cannot be estimated and the submission
+carries the schedule the protocol documents instead: the default allocations with
+a fee budget. The deposit is a maximum budget, not the cost; whatever the write
+does not consume refunds when it finalizes.
 """
+
+FALLBACK_FEES = {
+    "distribution": {
+        "leaderTimeunitsAllocation": 100,
+        "validatorTimeunitsAllocation": 200,
+        "appealRounds": 0,
+        "executionBudgetPerRound": 5_000_000,
+        "executionConsumed": 0,
+        "totalMessageFees": 0,
+        "rotations": [0],
+        "maxPriceGenPerTimeUnit": 0,
+        "storageFeeMaxGasPrice": 0,
+        "receiptFeeMaxGasPrice": 0,
+    },
+    "feeValue": 10 ** 17,
+}
 
 
 def for_write(contract, function_name, args, value=0, account=None):
@@ -24,11 +46,11 @@ def for_write(contract, function_name, args, value=0, account=None):
         )
     except Exception as error:
         print("fee estimate for", function_name, "failed:", error)
-        return None
+        return FALLBACK_FEES
     if estimate.get("gasless"):
         return None
     if not estimate.get("distribution"):
-        return None
+        return FALLBACK_FEES
     return {
         "distribution": estimate["distribution"],
         "feeValue": estimate["feeValue"],
