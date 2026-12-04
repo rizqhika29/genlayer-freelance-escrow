@@ -23,11 +23,11 @@ re-runs the same block and compares that judgement.
 
 The record is written by `tests/deploy/` when CI deploys from the wallet in the
 `ACCOUNT_PRIVATE_KEY_1` secret, so the address above belongs to that wallet.
-It is the last recorded deployment, of an earlier source: **studionet started
-charging a fee for a deploy since the update**, and a submission without a fee
-distribution is rejected as `FeesDistributionMissing`. The deploy job now sends a
-fee distribution that the SDK derives from the network's fee configuration, and
-it rewrites this table.
+**Studionet charges a fee for a deploy since the update**, and a submission
+without a fee distribution is rejected as `FeesDistributionMissing`, so the deploy
+sends the distribution that the SDK derives from the network's fee configuration.
+The deploy job runs on every push and rewrites this table, so the address above is
+always the deployment of the source that was pushed.
 
 Dependency pins used by CI (the SDK has to be the release that can carry a fee
 for a deploy):
@@ -175,8 +175,8 @@ Milestone state: `draft` → `funded` → `submitted` → (`approved` |
   in one pass, so no stored criterion can be skipped while the milestone is paid.
 - **Input limits.** Title 200, brief 8,000, criteria 2,000 (max 12 lines), note
   2,000, URL 500 characters.
-- **No floats.** Scores and amounts are integers; there is no `/` division that
-  could crash the VM.
+- **No floats.** Amounts are integers; there is no `/` division that could crash
+  the VM.
 
 ## Repository layout
 
