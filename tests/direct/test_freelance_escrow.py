@@ -44,9 +44,9 @@ FLIPPED_ANSWER = (
     ' {"id": 2, "met": true, "evidence": "Contact us"}],'
     ' "score": 40, "reason": "The headline is missing."}'
 )
-LOW_SCORE_ALL_MET = (
+MODEL_OVERRIDE = (
     '{"criteria": [{"id": 1, "met": true}, {"id": 2, "met": true}],'
-    ' "score": 5, "reason": "Complete, but the subjective score is low."}'
+    ' "verdict": "reject", "reason": "The model tried to decide."}'
 )
 
 RECOVERY_GRACE = 14 * 24 * 3600
@@ -399,7 +399,6 @@ def test_judge_approves_every_criterion_and_credits_the_freelancer(
     assert verdict == "approved"
     assert contract.get_milestone_state(0) == "approved"
     assert contract.get_milestone_checks(0) == "1=1;2=1;"
-    assert contract.get_milestone_score(0) == 92
     assert contract.get_released_total() == GEN
     # The freelancer now has a claim on the escrow, not a transfer yet.
     assert contract.get_owed(FREELANCER) == GEN
@@ -426,22 +425,21 @@ def test_judge_rejects_when_a_criterion_is_not_met(
     assert contract.get_released_total() == 0
 
 
-def test_verdict_is_derived_from_the_criteria_not_the_score(
+def test_verdict_is_derived_from_the_criteria_not_the_answer(
     direct_vm, direct_deploy, direct_alice
 ):
-    """A low score cannot reject work whose criteria are all met."""
+    """The model cannot decide the verdict: the contract derives it."""
     contract = deploy_escrow(direct_vm, direct_deploy, direct_alice)
     add_and_fund(contract, direct_vm)
 
     act_as_freelancer(direct_vm)
     submit(contract)
 
-    mock_judgement(direct_vm, LOW_SCORE_ALL_MET)
+    mock_judgement(direct_vm, MODEL_OVERRIDE)
     act_as_client(direct_vm, direct_alice)
 
     assert contract.judge_milestone(0) == "approved"
     assert contract.get_milestone_checks(0) == "1=1;2=1;"
-    assert contract.get_milestone_score(0) == 5
 
 
 def test_three_rejections_mark_the_milestone_failed(

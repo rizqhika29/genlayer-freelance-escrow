@@ -22,7 +22,6 @@ ERROR_TRANSIENT = "[TRANSIENT]"
 ERROR_LLM = "[LLM_ERROR]"
 
 MAX_ATTEMPTS = 3
-SCORE_TOLERANCE = 20
 MAX_PAGE_CHARS = 12000
 MAX_CRITERIA_ITEMS = 12
 RECOVERY_GRACE = 14 * 24 * 3600
@@ -61,7 +60,6 @@ class Milestone:
     deliverable_url: str
     note: str
     attempts: u32
-    score: u32
     reason: str
     checks: str
     delivery_deadline: u256
@@ -78,7 +76,6 @@ def _empty_milestone() -> Milestone:
         deliverable_url="",
         note="",
         attempts=u32(0),
-        score=u32(0),
         reason="",
         checks="",
         delivery_deadline=u256(0),
@@ -205,12 +202,10 @@ def _parse_judgement(raw, item_count: int) -> dict:
             checks += str(index) + "=0;"
 
     verdict = "approve" if met_count == item_count else "reject"
-    score = max(0, min(100, _as_int(raw.get("score", 0), 0)))
     reason = str(raw.get("reason", "")).strip()[:MAX_REASON]
     return {
         "verdict": verdict,
         "checks": checks,
-        "score": score,
         "reason": reason,
     }
 
@@ -236,7 +231,7 @@ def _judgement_prompt(job_title: str, job_spec: str, title: str, items: list[str
         "- Answer with a JSON object only, using exactly these keys:\n"
         "  {\"criteria\": [{\"id\": <number>, \"met\": true|false, "
         "\"evidence\": \"<short quote from the page>\"}],\n"
-        "   \"score\": <integer 0-100>, \"reason\": \"<one or two sentences>\"}\n"
+        "   \"reason\": \"<one or two sentences>\"}\n"
     )
 
 
@@ -319,7 +314,6 @@ class FreelanceEscrow(gl.Contract):
             deliverable_url="",
             note="",
             attempts=u32(0),
-            score=u32(0),
             reason="",
             checks="",
             delivery_deadline=u256(int(delivery_deadline)),
@@ -524,21 +518,16 @@ class FreelanceEscrow(gl.Contract):
 
             # Every criterion must be judged the same way, and the verdict is
             # derived from that vector, so it has to match too.
-            if leader.get("checks") != own.get("checks"):
-                return False
-            if leader.get("verdict") != own.get("verdict"):
-                return False
-            return abs(_as_int(leader.get("score", 0)) - _as_int(own.get("score", 0))) <= SCORE_TOLERANCE
+            # Every criterion and the derived verdict must match.
+            return leader.get("checks") == own.get("checks") and leader.get("verdict") == own.get("verdict")
 
         result = gl.vm.run_nondet_unsafe(leader_fn, validator_fn)
 
         verdict = result.get("verdict", "")
         checks = str(result.get("checks", ""))
-        score = max(0, min(100, _as_int(result.get("score", 0))))
         reason = str(result.get("reason", ""))[:MAX_REASON]
 
         self.milestones[key].checks = checks
-        self.milestones[key].score = u32(score)
         self.milestones[key].reason = reason
 
         if verdict == "approve":
@@ -710,10 +699,6 @@ class FreelanceEscrow(gl.Contract):
         if left < 0:
             left = 0
         return u32(left)
-
-    @gl.public.view
-    def get_milestone_score(self, index: u32) -> u32:
-        return self.milestones.get(str(index), _empty_milestone()).score
 
     @gl.public.view
     def get_milestone_reason(self, index: u32) -> str:

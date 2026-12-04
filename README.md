@@ -65,13 +65,12 @@ Dependency header used by the contract:
 def leader_fn():
     rendered = gl.nondet.web.render(deliverable_url, mode="html")
     raw = gl.nondet.exec_prompt(prompt, response_format="json")
-    return _parse_judgement(raw, item_count)     # {"verdict","checks","score","reason"}
+    return _parse_judgement(raw, item_count)     # {"verdict","checks","reason"}
 
 def validator_fn(leaders_res) -> bool:
     own = leader_fn()                            # the validator re-runs it itself
     return (leader.get("checks") == own.get("checks")
-            and leader.get("verdict") == own.get("verdict")
-            and abs(leader.score - own.score) <= 20)
+            and leader.get("verdict") == own.get("verdict"))
 ```
 
 - **Every criterion must be judged.** The model has to return exactly one entry
@@ -80,10 +79,11 @@ def validator_fn(leaders_res) -> bool:
 - **The verdict is not taken from the model.** `approve` only when every
   criterion is `met`, computed inside the contract. The model cannot pass a
   failed criterion.
-- **What is compared:** the `checks` vector (`"1=1;2=0;"`) must match exactly, so
-  validators have to agree on each criterion. The score is diagnostic with a
-  20-point tolerance; the `reason` text is stored for display only and is never
-  fed back into a later decision.
+- **What is compared:** the `checks` vector (`"1=1;2=0;"`) and the verdict must
+  match exactly, so validators have to agree on each criterion. The `reason`
+  text is stored for display only and is never fed back into a later decision,
+  and the contract, not the model, decides the verdict: only the derived vector
+  is compared.
 - **Not allowed inside the non-deterministic block:** writing storage, calling
   other contracts, or emitting messages. Everything is copied into plain locals
   first.
@@ -121,7 +121,7 @@ Views:
 - `get_funded_total()`, `get_released_total()`, `get_withdrawn_total()`, `get_balance()`
 - `get_my_owed()`, `get_owed(who)` — balance ready to withdraw
 - `get_milestone_count()`
-- `get_milestone_title/criteria/amount/state/deliverable_url/note/attempts/score/reason/checks(index)`
+- `get_milestone_title/criteria/amount/state/deliverable_url/note/attempts/reason/checks(index)`
 - `get_milestone_attempts_left(index)`, `get_milestone_delivery_deadline(index)`,
   `get_recovery_opens_at(index)` — the agreed window, `get_pending_deadline(index)`
   — a proposal that was not approved yet, `get_now()`
@@ -217,7 +217,7 @@ network, about 2 seconds for 35 tests.
 | `test_submit_after_the_deadline_reverts` | submitting after the deadline is rejected |
 | `test_judge_approves_every_criterion_and_credits_the_freelancer` | all criteria met → `approved`, `checks == "1=1;2=1;"`, balance credited |
 | `test_judge_rejects_when_a_criterion_is_not_met` | one failed criterion → `revision_required`, `checks == "1=1;2=0;"` |
-| `test_verdict_is_derived_from_the_criteria_not_the_score` | a low score with all criteria met still approves (the model cannot veto) |
+| `test_verdict_is_derived_from_the_criteria_not_the_answer` | a model answer that tries to decide the verdict still approves only on the criteria |
 | `test_three_rejections_mark_the_milestone_failed` | three rejections exhaust the attempts and the milestone becomes `failed` |
 | `test_client_refunds_a_failed_milestone` | refund after `failed` credits the client |
 | `test_refund_requires_a_failed_milestone` | refunding a non-failed milestone reverts |
@@ -282,7 +282,7 @@ cannot simulate.
 | Test | What it checks |
 |---|---|
 | `test_every_view_answers` | client, freelancer, title, brief, counters, balance, owed and `get_now` all answer on a fresh contract |
-| `test_milestone_views` | title, criteria, amount, state, attempts, attempts left, deadline, recovery time, score, reason, checks, url and note for one milestone |
+| `test_milestone_views` | title, criteria, amount, state, attempts, attempts left, deadline, recovery time, reason, checks, url and note for one milestone |
 | `test_extend_deadline` | the client moves the deadline and the new value is stored |
 | `test_extension_flow` | request → decline → request → approve; only the approval moves the deadline and the window |
 | `test_three_rejections_then_refund` | three rejected submissions end in `failed`, then `refund_milestone` credits the client |

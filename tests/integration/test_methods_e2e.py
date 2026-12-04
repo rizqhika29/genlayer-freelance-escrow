@@ -131,7 +131,6 @@ def test_milestone_views(ctx, default_account, accounts):
     assert contract.get_milestone_delivery_deadline(args=[0]).call(transaction_context=ctx) == DEADLINE
     assert contract.get_recovery_opens_at(args=[0]).call(transaction_context=ctx) > DEADLINE
     assert contract.get_pending_deadline(args=[0]).call(transaction_context=ctx) == 0
-    assert contract.get_milestone_score(args=[0]).call(transaction_context=ctx) == 0
     assert contract.get_milestone_reason(args=[0]).call(transaction_context=ctx) == ""
     assert contract.get_milestone_checks(args=[0]).call(transaction_context=ctx) == ""
     assert contract.get_milestone_deliverable_url(args=[0]).call(transaction_context=ctx) == ""
