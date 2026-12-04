@@ -29,13 +29,18 @@ sends the distribution that the SDK derives from the network's fee configuration
 The deploy job runs on every push and rewrites this table, so the address above is
 always the deployment of the source that was pushed.
 
-Dependency pins used by CI (the SDK has to be the release that can carry a fee
-for a deploy):
+Dependency pins and the release the deploy job adds on top:
 
 ```
-genlayer-py==0.19.2
-genlayer-test==0.30.2
+genlayer-py @ git+…/genlayer-py@v0.18        pinned by requirements.txt
+genlayer-test @ git+…/genlayer-testing-suite@v0.29
+genlayer-py==0.19.2, genlayer-test==0.30.2   installed by the deploy job
 ```
+
+The pins in `requirements.txt` are the ones the direct mode runner loads the
+contract with (they match the dependency header). The deploy job installs the newer
+release on top of them, because only that release submits the fee distribution
+that a deploy on studionet asks for.
 
 Dependency header used by the contract:
 

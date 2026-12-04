@@ -157,6 +157,12 @@ jobs:
       - name: Install GenVM tooling
         run: pip install -r requirements.txt
 
+      - name: Install the SDK release that carries a deploy fee
+        # Studionet charges a fee for a deploy since the update, and only this
+        # release submits the distribution it asks for. The direct mode runner
+        # keeps the pins in requirements.txt, which it can load the contract with.
+        run: pip install "genlayer-py==0.19.2" "genlayer-test==0.30.2"
+
       - name: Check whether the record matches the source
         id: record
         run: |

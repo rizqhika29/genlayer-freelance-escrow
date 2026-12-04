@@ -1,8 +1,9 @@
 # Pinned the same way as the official GenLayer boilerplate: the direct mode
 # runner ships with genlayer-test, and its SDK loader has to match the GenVM
-# release that the contract header points at. Studionet charges a fee for a deploy
-# since the update, so the pins are the ones that can carry a fee distribution.
-genlayer-py==0.19.2
-genlayer-test==0.30.2
+# release that the contract header points at. The deploy job installs the newer
+# release on top of these pins, because a deploy on studionet carries a fee and
+# only that release submits one.
+genlayer-py @ git+https://github.com/genlayerlabs/genlayer-py@v0.18
+genlayer-test @ git+https://github.com/genlayerlabs/genlayer-testing-suite@v0.29
 genvm-linter @ git+https://github.com/genlayerlabs/genvm-linter@main
 pytest>=8.0
