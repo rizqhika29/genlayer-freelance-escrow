@@ -270,7 +270,13 @@ The suite mocks the validators (`batch_create_mock_validators` with deterministi
 web + LLM answers), so results are reproducible and cost no LLM tokens, while
 still going through the full consensus pipeline. Each transaction pins
 `genvm_datetime`, so deadlines and the recovery window do not depend on the wall
-clock. Studionet charges a fee per consensus transaction, so every write and the
+clock. Studionet charges a fee per consensus transaction but exposes no fee policy
+(no `fee_manager_contract` and no `sim_getFeeConfig`, and its estimate answers
+with a GenVM internal error), so a funded write is **skipped** there with that
+reason instead of being sent with a budget the chain cannot verify; the deploy
+carries the schedule the protocol documents, which the chain accepted.
+`apps/deployments/fee-profile.json`, measured on a local Studio, is the record the
+integration suite needs to price those writes. Studionet charges a fee per consensus transaction, so every write and the
 deploy pass the `distribution` and `feeValue` that `tests/integration/fees.py`
 asks from the SDK for, and a gasless Studio answers without them.
 
