@@ -9,8 +9,12 @@ suite passes them to ``transact``.
 Studionet exposes no fee policy (no ``fee_manager_contract`` and no
 ``sim_getFeeConfig``), so a write there cannot be estimated and the submission
 carries the schedule the protocol documents instead: the default allocations with
-a fee budget. The deposit is a maximum budget, not the cost; whatever the write
-does not consume refunds when it finalizes.
+an execution budget per round and a fee budget. The deposit is a maximum budget,
+not the cost; whatever the write does not consume refunds when it finalizes.
+
+A value that the chain still rejects is raised by the chain itself
+(``BudgetTooLow``, ``InsufficientFees``), and then the schedule's budget is the
+number to raise, not the contract or this suite.
 """
 
 FALLBACK_FEES = {
@@ -18,7 +22,7 @@ FALLBACK_FEES = {
         "leaderTimeunitsAllocation": 100,
         "validatorTimeunitsAllocation": 200,
         "appealRounds": 0,
-        "executionBudgetPerRound": 5_000_000,
+        "executionBudgetPerRound": 100_000_000,
         "executionConsumed": 500_000,
         "totalMessageFees": 12_500,
         "rotations": [0],

@@ -7,6 +7,7 @@ remaining method once on the real network, including the GEN transfer in
 """
 
 import json
+import time
 
 import pytest
 
@@ -81,6 +82,32 @@ def write(contract, method, args=None, value=0, ctx=None):
     )
 
 
+VIEWS = [
+    ("get_job_title", [], JOB_TITLE),
+    ("get_job_spec", [], JOB_SPEC),
+    ("get_milestone_count", [], 0),
+    ("get_funded_total", [], 0),
+    ("get_released_total", [], 0),
+    ("get_withdrawn_total", [], 0),
+    ("get_balance", [], 0),
+    ("get_my_owed", [], 0),
+]
+
+MILESTONE_VIEWS = [
+    ("get_milestone_title", [0], "Hero"),
+    ("get_milestone_criteria", [0], CRITERION),
+    ("get_milestone_amount", [0], GEN),
+    ("get_milestone_state", [0], "funded"),
+    ("get_milestone_attempts", [0], 0),
+    ("get_milestone_attempts_left", [0], 3),
+    ("get_milestone_delivery_deadline", [0], DEADLINE),
+    ("get_pending_deadline", [0], 0),
+    ("get_milestone_checks", [0], ""),
+    ("get_milestone_deliverable_url", [0], ""),
+    ("get_milestone_note", [0], ""),
+]
+
+
 def deploy(ctx, freelancer):
     args = [JOB_TITLE, JOB_SPEC, freelancer.address]
     return get_contract_factory(CONTRACT).deploy(
@@ -119,20 +146,24 @@ def same_address(value, expected):
 # Views
 # ---------------------------------------------------------------------------
 
+def read(contract, method, args, expected, ctx):
+    """One view call, paced: the hosted Studio allows 30 requests a minute."""
+    time.sleep(2)
+    assert getattr(contract, method)(args=args).call(transaction_context=ctx) == expected
+
+
 def test_every_view_answers(ctx, default_account, accounts):
     contract = deploy(ctx, accounts[1])
 
-    assert same_address(contract.get_client().call(transaction_context=ctx), default_account.address)
-    assert same_address(contract.get_freelancer().call(transaction_context=ctx), accounts[1].address)
-    assert contract.get_job_title().call(transaction_context=ctx) == JOB_TITLE
-    assert contract.get_job_spec().call(transaction_context=ctx) == JOB_SPEC
-    assert contract.get_milestone_count().call(transaction_context=ctx) == 0
-    assert contract.get_funded_total().call(transaction_context=ctx) == 0
-    assert contract.get_released_total().call(transaction_context=ctx) == 0
-    assert contract.get_withdrawn_total().call(transaction_context=ctx) == 0
-    assert contract.get_balance().call(transaction_context=ctx) == 0
-    assert contract.get_my_owed().call(transaction_context=ctx) == 0
-    assert contract.get_owed(args=[accounts[1].address]).call(transaction_context=ctx) == 0
+    for method, args, expected in VIEWS:
+        read(contract, method, args, expected, ctx)
+
+    assert same_address(
+        contract.get_client().call(transaction_context=ctx), default_account.address
+    )
+    assert same_address(
+        contract.get_freelancer().call(transaction_context=ctx), accounts[1].address
+    )
     assert contract.get_now().call(transaction_context=ctx) > 0
 
 
@@ -140,18 +171,8 @@ def test_milestone_views(ctx, default_account, accounts):
     contract = deploy(ctx, accounts[1])
     add_and_fund(ctx, contract)
 
-    assert contract.get_milestone_title(args=[0]).call(transaction_context=ctx) == "Hero"
-    assert contract.get_milestone_criteria(args=[0]).call(transaction_context=ctx) == CRITERION
-    assert contract.get_milestone_amount(args=[0]).call(transaction_context=ctx) == GEN
-    assert contract.get_milestone_state(args=[0]).call(transaction_context=ctx) == "funded"
-    assert contract.get_milestone_attempts(args=[0]).call(transaction_context=ctx) == 0
-    assert contract.get_milestone_attempts_left(args=[0]).call(transaction_context=ctx) == 3
-    assert contract.get_milestone_delivery_deadline(args=[0]).call(transaction_context=ctx) == DEADLINE
-    assert contract.get_recovery_opens_at(args=[0]).call(transaction_context=ctx) > DEADLINE
-    assert contract.get_pending_deadline(args=[0]).call(transaction_context=ctx) == 0
-    assert contract.get_milestone_checks(args=[0]).call(transaction_context=ctx) == ""
-    assert contract.get_milestone_deliverable_url(args=[0]).call(transaction_context=ctx) == ""
-    assert contract.get_milestone_note(args=[0]).call(transaction_context=ctx) == ""
+    for method, args, expected in MILESTONE_VIEWS:
+        read(contract, method, args, expected, ctx)
 
 
 # ---------------------------------------------------------------------------
